@@ -1,6 +1,5 @@
-# Local Chess Coach (Linux Mint)
-
-A local-first chess analysis, player analytics, and AI coaching web application built for Linux Mint.
+# Local Chess Coach
+A local-first chess analysis, player analytics, and AI coaching web application built for.
 
 ## Features
 - **Local Stockfish 19 Engine**: Multi-PV position evaluation, full-game analysis with move classifications (`book`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`), accuracy %, and ACPL.
@@ -16,7 +15,7 @@ A local-first chess analysis, player analytics, and AI coaching web application 
   - Always displays which model answered (and whether it fell back), plus a persistent dropdown to switch or pin any model at any time.
 - **MCP Server (`backend/mcp_server.py`)**: Exposes Stockfish, Opening Explorer, ML Player Insights, and SQLite game search as standard Model Context Protocol tools.
 
-## Quick Start (Linux Mint)
+## Quick Start 
 ```bash
 unzip chess-coach-local.zip
 cd chess-coach-local
