@@ -1,0 +1,786 @@
+[
+  {
+    "eco": "A00",
+    "name": "Uncommon Opening",
+    "moves": "g4",
+    "style": "sharp",
+    "ideas": "Grob's Attack; hyper-aggressive flank thrust."
+  },
+  {
+    "eco": "A01",
+    "name": "Nimzowitsch-Larsen Attack",
+    "moves": "b3",
+    "style": "positional",
+    "ideas": "Hypermodern control of e5 and the long dark-square diagonal."
+  },
+  {
+    "eco": "A02",
+    "name": "Bird's Opening",
+    "moves": "f4",
+    "style": "sharp",
+    "ideas": "Controls e5 with the f-pawn, aiming for kingside attack or Dutch-reversed setups."
+  },
+  {
+    "eco": "A04",
+    "name": "Reti Opening",
+    "moves": "Nf3",
+    "style": "positional",
+    "ideas": "Flexible hypermodern development delaying central pawn commitments."
+  },
+  {
+    "eco": "A06",
+    "name": "Reti Opening: Nimzowitsch-Larsen",
+    "moves": "Nf3 d5 b3",
+    "style": "positional",
+    "ideas": "Fianchettoes the queenside bishop to pressure d5 and e5."
+  },
+  {
+    "eco": "A07",
+    "name": "King's Indian Attack",
+    "moves": "Nf3 d5 g3",
+    "style": "universal",
+    "ideas": "Universal system with Bg2, O-O, d3, Nbd2, e4."
+  },
+  {
+    "eco": "A09",
+    "name": "Reti Opening: Advance",
+    "moves": "Nf3 d5 c4",
+    "style": "positional",
+    "ideas": "Challenges d5 immediately from the flank."
+  },
+  {
+    "eco": "A10",
+    "name": "English Opening",
+    "moves": "c4",
+    "style": "positional",
+    "ideas": "Fights for d5 from the flank; often transposes to d4 or reversed Sicilian structures."
+  },
+  {
+    "eco": "A13",
+    "name": "English Opening: Agincourt Defense",
+    "moves": "c4 e6",
+    "style": "solid",
+    "ideas": "Solid preparation for d5 or Nf6."
+  },
+  {
+    "eco": "A15",
+    "name": "English Opening: Anglo-Indian Defense",
+    "moves": "c4 Nf6",
+    "style": "positional",
+    "ideas": "Flexible response keeping d5, e6, g6, or e5 options open."
+  },
+  {
+    "eco": "A20",
+    "name": "English Opening: Reversed Sicilian",
+    "moves": "c4 e5",
+    "style": "dynamic",
+    "ideas": "White plays a Sicilian Defense a tempo up."
+  },
+  {
+    "eco": "A22",
+    "name": "English Opening: Two Knights",
+    "moves": "c4 e5 Nc3 Nf6",
+    "style": "dynamic",
+    "ideas": "Active piece play in the center."
+  },
+  {
+    "eco": "A28",
+    "name": "English Opening: Four Knights",
+    "moves": "c4 e5 Nc3 Nf6 Nf3 Nc6",
+    "style": "solid",
+    "ideas": "Classical development for both sides."
+  },
+  {
+    "eco": "A30",
+    "name": "English Opening: Symmetrical Variation",
+    "moves": "c4 c5",
+    "style": "positional",
+    "ideas": "Mirrors White's flank control, fighting for the d4/d5 squares."
+  },
+  {
+    "eco": "A40",
+    "name": "Queen's Pawn Game",
+    "moves": "d4",
+    "style": "positional",
+    "ideas": "Claims central space and opens lines for the dark-squared bishop."
+  },
+  {
+    "eco": "A41",
+    "name": "Old Indian / Modern Defense",
+    "moves": "d4 d6",
+    "style": "solid",
+    "ideas": "Modest central setup preparing e5 or Nf6."
+  },
+  {
+    "eco": "A43",
+    "name": "Old Benoni Defense",
+    "moves": "d4 c5",
+    "style": "sharp",
+    "ideas": "Immediate flank strike against White's d4 pawn."
+  },
+  {
+    "eco": "A45",
+    "name": "Trompowsky Attack",
+    "moves": "d4 Nf6 Bg5",
+    "style": "sharp",
+    "ideas": "Avoids main-line Indian theory by immediately questioning the f6 knight."
+  },
+  {
+    "eco": "A46",
+    "name": "Torre Attack / Queen's Pawn",
+    "moves": "d4 Nf6 Nf3",
+    "style": "solid",
+    "ideas": "Solid, flexible development."
+  },
+  {
+    "eco": "A48",
+    "name": "London System vs Nf6",
+    "moves": "d4 Nf6 Nf3 g6 Bf4",
+    "style": "solid",
+    "ideas": "Structured pyramid (d4-e3-c3) with active dark-squared bishop."
+  },
+  {
+    "eco": "A52",
+    "name": "Budapest Gambit",
+    "moves": "d4 Nf6 c4 e5",
+    "style": "sharp",
+    "ideas": "Tactical gambit sacrificing a pawn for rapid piece activity."
+  },
+  {
+    "eco": "A56",
+    "name": "Benoni Defense",
+    "moves": "d4 Nf6 c4 c5 d5",
+    "style": "sharp",
+    "ideas": "Asymmetrical pawn structure; Black targets the queenside with b5."
+  },
+  {
+    "eco": "A57",
+    "name": "Benko Gambit",
+    "moves": "d4 Nf6 c4 c5 d5 b5",
+    "style": "dynamic",
+    "ideas": "Long-term positional pawn sacrifice for open a- and b-files."
+  },
+  {
+    "eco": "A60",
+    "name": "Modern Benoni",
+    "moves": "d4 Nf6 c4 c5 d5 e6",
+    "style": "sharp",
+    "ideas": "Creates a queenside majority for Black vs White's central majority."
+  },
+  {
+    "eco": "A80",
+    "name": "Dutch Defense",
+    "moves": "d4 f5",
+    "style": "sharp",
+    "ideas": "Unbalanced fight for e4 and kingside attacking chances."
+  },
+  {
+    "eco": "A85",
+    "name": "Dutch Defense: Classical/Stonewall",
+    "moves": "d4 f5 c4 Nf6 Nc3 e6",
+    "style": "dynamic",
+    "ideas": "Black chooses between Stonewall (d5) or Classical (Be7-d6) setups."
+  },
+  {
+    "eco": "A87",
+    "name": "Dutch Defense: Leningrad",
+    "moves": "d4 f5 g3 Nf6 Bg2 g6",
+    "style": "sharp",
+    "ideas": "Combines f5 with a King's Indian fianchetto."
+  },
+  {
+    "eco": "B00",
+    "name": "King's Pawn Game",
+    "moves": "e4",
+    "style": "tactical",
+    "ideas": "Claims central space and opens diagonals for Queen and light-squared bishop."
+  },
+  {
+    "eco": "B01",
+    "name": "Scandinavian Defense",
+    "moves": "e4 d5",
+    "style": "solid",
+    "ideas": "Immediate challenge to e4; leads to clean, solid pawn structures."
+  },
+  {
+    "eco": "B01",
+    "name": "Scandinavian Defense: Main Line",
+    "moves": "e4 d5 exd5 Qxd5 Nc3 Qa5",
+    "style": "solid",
+    "ideas": "Black develops smoothly with c6, Bf5, e6 and castles safely."
+  },
+  {
+    "eco": "B01",
+    "name": "Scandinavian Defense: Modern",
+    "moves": "e4 d5 exd5 Nf6",
+    "style": "dynamic",
+    "ideas": "Avoids early queen exposure, aiming for rapid piece play."
+  },
+  {
+    "eco": "B02",
+    "name": "Alekhine's Defense",
+    "moves": "e4 Nf6",
+    "style": "sharp",
+    "ideas": "Provokes White's pawns forward to attack and undermine them later."
+  },
+  {
+    "eco": "B06",
+    "name": "Modern Defense",
+    "moves": "e4 g6",
+    "style": "hypermodern",
+    "ideas": "Fianchettoes early, letting White build a center to strike at later."
+  },
+  {
+    "eco": "B07",
+    "name": "Pirc Defense",
+    "moves": "e4 d6 d4 Nf6 Nc3 g6",
+    "style": "dynamic",
+    "ideas": "Hypermodern counterattacking setup with Bg7 and c5 or e5 breaks."
+  },
+  {
+    "eco": "B10",
+    "name": "Caro-Kann Defense",
+    "moves": "e4 c6",
+    "style": "solid",
+    "ideas": "Prepares d5 while keeping the light-squared bishop free to develop outside the pawn chain."
+  },
+  {
+    "eco": "B12",
+    "name": "Caro-Kann: Advance Variation",
+    "moves": "e4 c6 d4 d5 e5",
+    "style": "positional",
+    "ideas": "White grabs space; Black develops Bf5, e6, and attacks the center with c5."
+  },
+  {
+    "eco": "B13",
+    "name": "Caro-Kann: Exchange Variation",
+    "moves": "e4 c6 d4 d5 exd5 cxd5",
+    "style": "positional",
+    "ideas": "Carlsbad pawn structure; minority attack plans and clean piece play."
+  },
+  {
+    "eco": "B14",
+    "name": "Caro-Kann: Panov-Botvinnik Attack",
+    "moves": "e4 c6 d4 d5 exd5 cxd5 c4",
+    "style": "sharp",
+    "ideas": "White accepts an isolated queen's pawn (IQP) for active piece play."
+  },
+  {
+    "eco": "B15",
+    "name": "Caro-Kann: Main Line",
+    "moves": "e4 c6 d4 d5 Nc3 dxe4 Nxe4",
+    "style": "solid",
+    "ideas": "Classical Caro-Kann battle for piece activity vs Black's rock-solid structure."
+  },
+  {
+    "eco": "B18",
+    "name": "Caro-Kann: Classical Variation",
+    "moves": "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5",
+    "style": "solid",
+    "ideas": "Black activates the light-squared bishop before playing e6."
+  },
+  {
+    "eco": "B20",
+    "name": "Sicilian Defense",
+    "moves": "e4 c5",
+    "style": "sharp",
+    "ideas": "Asymmetrical fight for the center; Black trades a wing pawn for a central d-pawn."
+  },
+  {
+    "eco": "B21",
+    "name": "Sicilian: Smith-Morra Gambit",
+    "moves": "e4 c5 d4 cxd4 c3",
+    "style": "sharp",
+    "ideas": "White gambits a pawn for open lines and rapid development."
+  },
+  {
+    "eco": "B22",
+    "name": "Sicilian: Alapin Variation",
+    "moves": "e4 c5 c3",
+    "style": "solid",
+    "ideas": "Anti-Sicilian aiming to build a classical d4-e4 pawn center."
+  },
+  {
+    "eco": "B23",
+    "name": "Sicilian: Closed Variation",
+    "moves": "e4 c5 Nc3",
+    "style": "positional",
+    "ideas": "Avoids open Sicilian theory, aiming for g3-Bg2 or a kingside f4 attack."
+  },
+  {
+    "eco": "B27",
+    "name": "Sicilian: Hyperaccelerated Dragon",
+    "moves": "e4 c5 Nf3 g6",
+    "style": "sharp",
+    "ideas": "Early Bg7 pressure on the long diagonal."
+  },
+  {
+    "eco": "B30",
+    "name": "Sicilian: Rossolimo Attack",
+    "moves": "e4 c5 Nf3 Nc6 Bb5",
+    "style": "positional",
+    "ideas": "Sidesteps Open Sicilian; fights for light squares and structural damage."
+  },
+  {
+    "eco": "B32",
+    "name": "Sicilian: Open / Sveshnikov Setup",
+    "moves": "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4",
+    "style": "sharp",
+    "ideas": "Open lines and rich tactical battles."
+  },
+  {
+    "eco": "B33",
+    "name": "Sicilian: Sveshnikov Variation",
+    "moves": "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5",
+    "style": "sharp",
+    "ideas": "Black accepts a weak d5 square in exchange for active pieces and f5 break."
+  },
+  {
+    "eco": "B35",
+    "name": "Sicilian: Accelerated Dragon",
+    "moves": "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6",
+    "style": "dynamic",
+    "ideas": "Aims for d5 in one move if White allows it."
+  },
+  {
+    "eco": "B40",
+    "name": "Sicilian: Kan / Taimanov Setup",
+    "moves": "e4 c5 Nf3 e6",
+    "style": "dynamic",
+    "ideas": "Flexible pawn structure avoiding early tactical forcing lines."
+  },
+  {
+    "eco": "B50",
+    "name": "Sicilian: 2...d6",
+    "moves": "e4 c5 Nf3 d6",
+    "style": "sharp",
+    "ideas": "Gateway to Najdorf, Dragon, Classical, and Moscow variations."
+  },
+  {
+    "eco": "B52",
+    "name": "Sicilian: Moscow Variation",
+    "moves": "e4 c5 Nf3 d6 Bb5+",
+    "style": "positional",
+    "ideas": "Solid anti-Sicilian seeking positional control."
+  },
+  {
+    "eco": "B70",
+    "name": "Sicilian: Dragon Variation",
+    "moves": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6",
+    "style": "sharp",
+    "ideas": "Razor-sharp opposite-side castling attacks; Bg7 dominates the long diagonal."
+  },
+  {
+    "eco": "B76",
+    "name": "Sicilian: Yugoslav Attack",
+    "moves": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6",
+    "style": "sharp",
+    "ideas": "White castles queenside and storms with h4-h5-Bh6."
+  },
+  {
+    "eco": "B80",
+    "name": "Sicilian: Scheveningen / English Attack",
+    "moves": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6",
+    "style": "dynamic",
+    "ideas": "Small center (d6-e6) with tremendous latent energy."
+  },
+  {
+    "eco": "B90",
+    "name": "Sicilian: Najdorf Variation",
+    "moves": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+    "style": "sharp",
+    "ideas": "The Cadillac of chess openings; controls b5 and prepares e5 or e6 with queenside counterplay."
+  },
+  {
+    "eco": "C00",
+    "name": "French Defense",
+    "moves": "e4 e6",
+    "style": "solid",
+    "ideas": "Prepares d5 with a rock-solid pawn chain, fighting for counterplay via c5 and f6."
+  },
+  {
+    "eco": "C01",
+    "name": "French Defense: Exchange Variation",
+    "moves": "e4 e6 d4 d5 exd5 exd5",
+    "style": "positional",
+    "ideas": "Symmetrical open e-file; straightforward piece development."
+  },
+  {
+    "eco": "C02",
+    "name": "French Defense: Advance Variation",
+    "moves": "e4 e6 d4 d5 e5",
+    "style": "positional",
+    "ideas": "Locked center; Black relentlessly attacks the base d4 with c5, Nc6, Qb6."
+  },
+  {
+    "eco": "C03",
+    "name": "French Defense: Tarrasch Variation",
+    "moves": "e4 e6 d4 d5 Nd2",
+    "style": "positional",
+    "ideas": "Avoids the Winawer pin while supporting e4 and preparing c3."
+  },
+  {
+    "eco": "C11",
+    "name": "French Defense: Classical",
+    "moves": "e4 e6 d4 d5 Nc3 Nf6",
+    "style": "dynamic",
+    "ideas": "Challenges e4 immediately; leads to sharp Steinitz or Burn structures."
+  },
+  {
+    "eco": "C15",
+    "name": "French Defense: Winawer Variation",
+    "moves": "e4 e6 d4 d5 Nc3 Bb4",
+    "style": "sharp",
+    "ideas": "Doubles White's c-pawns and creates wild, imbalanced tactical struggles."
+  },
+  {
+    "eco": "C20",
+    "name": "King's Pawn Game: Open",
+    "moves": "e4 e5",
+    "style": "tactical",
+    "ideas": "Classical symmetrical struggle for central control and rapid development."
+  },
+  {
+    "eco": "C21",
+    "name": "Center Game / Danish Gambit",
+    "moves": "e4 e5 d4 exd4",
+    "style": "sharp",
+    "ideas": "Early central clash; Danish Gambit (c3) sacrifices pawns for fierce attack."
+  },
+  {
+    "eco": "C23",
+    "name": "Bishop's Opening",
+    "moves": "e4 e5 Bc4",
+    "style": "positional",
+    "ideas": "Targets f7 immediately while keeping f2-f4 and d3/Nf3 flexible."
+  },
+  {
+    "eco": "C25",
+    "name": "Vienna Game",
+    "moves": "e4 e5 Nc3",
+    "style": "sharp",
+    "ideas": "Controls d5 and prepares f4 (Vienna Gambit) without blocking the f-pawn."
+  },
+  {
+    "eco": "C29",
+    "name": "Vienna Gambit",
+    "moves": "e4 e5 Nc3 Nf6 f4",
+    "style": "sharp",
+    "ideas": "Aggressive kingside strike; Black must counter in the center with d5!"
+  },
+  {
+    "eco": "C30",
+    "name": "King's Gambit",
+    "moves": "e4 e5 f4",
+    "style": "sharp",
+    "ideas": "Romantic era gambit deflecting Black's e5 pawn to build a massive center and open f-file."
+  },
+  {
+    "eco": "C40",
+    "name": "King's Knight Opening",
+    "moves": "e4 e5 Nf3",
+    "style": "tactical",
+    "ideas": "Develops with tempo against e5."
+  },
+  {
+    "eco": "C41",
+    "name": "Philidor Defense",
+    "moves": "e4 e5 Nf3 d6",
+    "style": "solid",
+    "ideas": "Solidly defends e5; Black aims for Nf6, Be7, O-O and counterplay."
+  },
+  {
+    "eco": "C42",
+    "name": "Petrov's Defense (Russian Game)",
+    "moves": "e4 e5 Nf3 Nf6",
+    "style": "solid",
+    "ideas": "Symmetrical counterattack on e4; known for high solidity and clean endgames."
+  },
+  {
+    "eco": "C44",
+    "name": "Scotch Game",
+    "moves": "e4 e5 Nf3 Nc6 d4",
+    "style": "tactical",
+    "ideas": "Immediately opens the center for active piece play and space."
+  },
+  {
+    "eco": "C45",
+    "name": "Scotch Game: Main Line",
+    "moves": "e4 e5 Nf3 Nc6 d4 exd4 Nxd4",
+    "style": "tactical",
+    "ideas": "White enjoys central space; Black challenges with Nf6 or Bc5."
+  },
+  {
+    "eco": "C46",
+    "name": "Three Knights Opening",
+    "moves": "e4 e5 Nf3 Nc6 Nc3",
+    "style": "solid",
+    "ideas": "Classical development."
+  },
+  {
+    "eco": "C47",
+    "name": "Four Knights Game",
+    "moves": "e4 e5 Nf3 Nc6 Nc3 Nf6",
+    "style": "solid",
+    "ideas": "Principled classical development for both sides."
+  },
+  {
+    "eco": "C50",
+    "name": "Italian Game",
+    "moves": "e4 e5 Nf3 Nc6 Bc4",
+    "style": "tactical",
+    "ideas": "Targets f7 and fights for d4; gateway to Giuoco Piano and Two Knights."
+  },
+  {
+    "eco": "C51",
+    "name": "Evans Gambit",
+    "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 b4",
+    "style": "sharp",
+    "ideas": "Sacrifices the b-pawn to gain tempo, build c3-d4, and launch a fierce attack."
+  },
+  {
+    "eco": "C53",
+    "name": "Italian Game: Giuoco Piano",
+    "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 c3",
+    "style": "positional",
+    "ideas": "Classical struggle for the center with d4 or slow Giuoco Pianissimo maneuvering."
+  },
+  {
+    "eco": "C54",
+    "name": "Italian Game: Giuoco Pianissimo",
+    "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3",
+    "style": "positional",
+    "ideas": "Slow, strategic maneuvering; White aims for Nbd2-f1-g3 and central expansion."
+  },
+  {
+    "eco": "C55",
+    "name": "Two Knights Defense",
+    "moves": "e4 e5 Nf3 Nc6 Bc4 Nf6",
+    "style": "sharp",
+    "ideas": "Active counterattack on e4; invites Ng5 tactical complications."
+  },
+  {
+    "eco": "C57",
+    "name": "Italian: Fried Liver / Knight Attack",
+    "moves": "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5",
+    "style": "sharp",
+    "ideas": "Direct attack on f7; Black must play d5 exd5 Na5! (Polerio) rather than Nxd5."
+  },
+  {
+    "eco": "C60",
+    "name": "Ruy Lopez (Spanish Game)",
+    "moves": "e4 e5 Nf3 Nc6 Bb5",
+    "style": "positional",
+    "ideas": "Long-term strategic pressure on e5 and the c6 defender."
+  },
+  {
+    "eco": "C65",
+    "name": "Ruy Lopez: Berlin Defense",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 Nf6",
+    "style": "solid",
+    "ideas": "Ultra-solid counterattack on e4 leading to famous Berlin endgames."
+  },
+  {
+    "eco": "C70",
+    "name": "Ruy Lopez: Morphy Defense",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4",
+    "style": "positional",
+    "ideas": "Forces the bishop back and gains the b5 option."
+  },
+  {
+    "eco": "C78",
+    "name": "Ruy Lopez: Archangel / Morphy",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O",
+    "style": "positional",
+    "ideas": "Main-line Spanish maneuvering."
+  },
+  {
+    "eco": "C80",
+    "name": "Ruy Lopez: Open Defense",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4",
+    "style": "dynamic",
+    "ideas": "Black grabs the e4 pawn for active piece play and central tension."
+  },
+  {
+    "eco": "C84",
+    "name": "Ruy Lopez: Closed",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7",
+    "style": "positional",
+    "ideas": "Rich strategic middlegames; White builds c3-d4 and Nbd2-f1-g3."
+  },
+  {
+    "eco": "C88",
+    "name": "Ruy Lopez: Closed, Anti-Marshall / Main",
+    "moves": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O",
+    "style": "positional",
+    "ideas": "Classic grandmaster battleground; Marshall Attack (d5) vs Anti-Marshall (a4/h3)."
+  },
+  {
+    "eco": "D00",
+    "name": "Queen's Pawn Game: Closed",
+    "moves": "d4 d5",
+    "style": "positional",
+    "ideas": "Classical struggle for central space."
+  },
+  {
+    "eco": "D02",
+    "name": "London System",
+    "moves": "d4 d5 Nf3 Nf6 Bf4",
+    "style": "solid",
+    "ideas": "Reliable system with e3, c3, Nbd2, Bd3; low theory, clear plans."
+  },
+  {
+    "eco": "D02",
+    "name": "London System (Immediate Bf4)",
+    "moves": "d4 d5 Bf4",
+    "style": "solid",
+    "ideas": "Develops the dark-squared bishop immediately before playing e3."
+  },
+  {
+    "eco": "D06",
+    "name": "Queen's Gambit",
+    "moves": "d4 d5 c4",
+    "style": "positional",
+    "ideas": "Challenges Black's d5 pawn with a flank pawn to gain central dominance."
+  },
+  {
+    "eco": "D10",
+    "name": "Slav Defense",
+    "moves": "d4 d5 c4 c6",
+    "style": "solid",
+    "ideas": "Supports d5 with a pawn while keeping the light-squared bishop unblocked."
+  },
+  {
+    "eco": "D15",
+    "name": "Slav Defense: Main Line",
+    "moves": "d4 d5 c4 c6 Nf3 Nf6 Nc3",
+    "style": "solid",
+    "ideas": "Flexible fight over dxc4 and Bf5."
+  },
+  {
+    "eco": "D20",
+    "name": "Queen's Gambit Accepted",
+    "moves": "d4 d5 c4 dxc4",
+    "style": "dynamic",
+    "ideas": "Black concedes the center temporarily to gain smooth development and c5 counterplay."
+  },
+  {
+    "eco": "D30",
+    "name": "Queen's Gambit Declined",
+    "moves": "d4 d5 c4 e6",
+    "style": "solid",
+    "ideas": "Classical rock-solid defense maintaining the d5 stronghold."
+  },
+  {
+    "eco": "D35",
+    "name": "QGD: Exchange Variation",
+    "moves": "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5",
+    "style": "positional",
+    "ideas": "Carlsbad structure: White plays for a queenside minority attack (b4-b5) or central e4."
+  },
+  {
+    "eco": "D37",
+    "name": "QGD: Classical / Harrwitz",
+    "moves": "d4 d5 c4 e6 Nc3 Nf6 Nf3",
+    "style": "positional",
+    "ideas": "Rich strategic play with Bf4 or Bg5."
+  },
+  {
+    "eco": "D43",
+    "name": "Semi-Slav Defense",
+    "moves": "d4 d5 c4 e6 Nc3 Nf6 Nf3 c6",
+    "style": "sharp",
+    "ideas": "Triangle pawn structure combining QGD solidity with sharp Meran/Botvinnik tactics."
+  },
+  {
+    "eco": "D80",
+    "name": "Grunfeld Defense",
+    "moves": "d4 Nf6 c4 g6 Nc3 d5",
+    "style": "sharp",
+    "ideas": "Hypermodern counterattack: Black invites White's huge center and attacks it with Bg7, c5, Nc6."
+  },
+  {
+    "eco": "D85",
+    "name": "Grunfeld: Exchange Variation",
+    "moves": "d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7",
+    "style": "sharp",
+    "ideas": "White's massive pawn center vs Black's dynamic pressure on d4 and queenside majority."
+  },
+  {
+    "eco": "E00",
+    "name": "Catalan Opening",
+    "moves": "d4 Nf6 c4 e6 g3",
+    "style": "positional",
+    "ideas": "Combines Queen's Gambit with Bg2 pressure down the long diagonal."
+  },
+  {
+    "eco": "E04",
+    "name": "Catalan: Open Variation",
+    "moves": "d4 Nf6 c4 e6 g3 d5 Bg2 dxc4",
+    "style": "positional",
+    "ideas": "White sacrifices or delays recapturing c4 for relentless positional pressure."
+  },
+  {
+    "eco": "E11",
+    "name": "Bogo-Indian Defense",
+    "moves": "d4 Nf6 c4 e6 Nf3 Bb4+",
+    "style": "solid",
+    "ideas": "Solid light-square strategy avoiding the Queen's Indian complexity."
+  },
+  {
+    "eco": "E12",
+    "name": "Queen's Indian Defense",
+    "moves": "d4 Nf6 c4 e6 Nf3 b6",
+    "style": "positional",
+    "ideas": "Controls e4 with Bb7 and fights for hypermodern central harmony."
+  },
+  {
+    "eco": "E20",
+    "name": "Nimzo-Indian Defense",
+    "moves": "d4 Nf6 c4 e6 Nc3 Bb4",
+    "style": "positional",
+    "ideas": "Pins the c3 knight to control e4 and damage White's queenside structure."
+  },
+  {
+    "eco": "E32",
+    "name": "Nimzo-Indian: Classical (4.Qc2)",
+    "moves": "d4 Nf6 c4 e6 Nc3 Bb4 Qc2",
+    "style": "positional",
+    "ideas": "White protects c3 to keep the bishop pair without doubled pawns."
+  },
+  {
+    "eco": "E60",
+    "name": "King's Indian Defense",
+    "moves": "d4 Nf6 c4 g6",
+    "style": "sharp",
+    "ideas": "Dynamic counterattacking defense: Black lets White claim the center, then strikes with e5 or c5."
+  },
+  {
+    "eco": "E61",
+    "name": "King's Indian Defense: Main",
+    "moves": "d4 Nf6 c4 g6 Nc3 Bg7",
+    "style": "sharp",
+    "ideas": "Classic opposite-wing races: White expands queenside, Black storms the kingside with f5."
+  },
+  {
+    "eco": "E70",
+    "name": "King's Indian: Classical / Makogonov",
+    "moves": "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6",
+    "style": "sharp",
+    "ideas": "White builds a broad c4-d4-e4 center; Black prepares O-O and e5."
+  },
+  {
+    "eco": "E80",
+    "name": "King's Indian: Samisch Variation",
+    "moves": "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3",
+    "style": "sharp",
+    "ideas": "White fortifies e4 with f3 and prepares Be3, Qd2, and a kingside pawn storm."
+  },
+  {
+    "eco": "E90",
+    "name": "King's Indian: Classical Main Line",
+    "moves": "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5",
+    "style": "sharp",
+    "ideas": "The quintessential King's Indian clash; Mar del Plata attacks after O-O Nc6 d5 Ne7."
+  }
+]

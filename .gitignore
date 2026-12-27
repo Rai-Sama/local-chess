@@ -1,0 +1,15 @@
+# Secrets & local runtime state (CRITICAL)
+.env
+backend/data/settings.json
+backend/data/*.db
+backend/data/*.db-journal
+
+# Local binaries & environments
+bin/
+.venv/
+__pycache__/
+*.pyc
+
+# Frontend build & packages
+frontend/node_modules/
+frontend/dist/

@@ -1,0 +1,146 @@
+import json
+from typing import Any, Dict, List, Optional
+from services.llm_fleet import llm_fleet
+from services.ml_insights import compute_player_insights
+from services.opening_service import opening_service
+from services.stockfish_service import stockfish_service
+
+COACH_SYSTEM_PROMPT = '''You are a sharp, encouraging FIDE-titled Chess Coach inside a local Linux chess analysis app.
+You are ALWAYS grounded in real tool outputs from Stockfish 19, a Hybrid Opening Book (ECO + Lichess Explorer), and a scikit-learn ML player profiler.
+Rules:
+- Never hallucinate engine evaluations or statistics; cite the exact centipawn/mate scores, PV lines, and ML metrics provided in the context.
+- Keep explanations concrete, practical, and easy to follow using standard algebraic notation (SAN).
+- Highlight key tactical motifs (pins, forks, back-rank, hanging pieces) and positional plans (pawn breaks, outposts, king safety).
+- Use concise bullet points and bold key moves so the player can scan quickly while looking at the board.'''
+
+
+async def explain_position_or_move(
+    fen: str,
+    played_move: Optional[str] = None,
+    question: Optional[str] = None,
+    model_id: Optional[str] = None,
+    history: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    tools_used = []
+    context_parts = [f"Current FEN: {fen}"]
+
+    # Tool 1: Opening book lookup
+    book = await opening_service.get_explorer_data(fen)
+    tools_used.append("get_opening_info")
+    if book.get("opening"):
+        op = book["opening"]
+        context_parts.append(f"Opening: {op.get('eco', '')} {op.get('name', '')} — {op.get('ideas', '')}")
+    if book.get("book_moves"):
+        top_bm = ", ".join(
+            f"{m['san']} ({m['play_pct']}% played, W:{m['white_pct']}%/D:{m['draw_pct']}%/B:{m['black_pct']}%)"
+            if m.get("play_pct") is not None else f"{m['san']} (local ECO)"
+            for m in book["book_moves"][:5]
+        )
+        context_parts.append(f"Book Moves: {top_bm}")
+
+    # Tool 2: Local Stockfish 19 analysis
+    try:
+        sf = stockfish_service.analyze_position(fen, depth=15, multipv=3)
+        tools_used.append("analyze_position_stockfish")
+        lines_txt = []
+        for ln in sf.get("lines", []):
+            ev = f"Mate in {ln['mate_in']}" if ln.get("mate_in") is not None else f"{(ln['eval_cp'] or 0)/100:+.2f}"
+            lines_txt.append(f"Line {ln['multipv']} ({ev}): {' '.join(ln['pv_san'][:6])}")
+        context_parts.append("Stockfish Multi-PV:\n" + "\n".join(lines_txt))
+    except Exception as exc:
+        context_parts.append(f"Stockfish unavailable: {exc}")
+
+    if played_move:
+        context_parts.append(f"Move played in the game: {played_move}")
+
+    user_prompt = question or (
+        f"Explain the move {played_move} in this position compared to Stockfish's top recommendations and book theory."
+        if played_move
+        else "Explain the key plans, threats, and best candidate moves in this position."
+    )
+
+    msgs = list(history or [])
+    msgs.append({
+        "role": "user",
+        "content": f"[MCP TOOL CONTEXT]\n{chr(10).join(context_parts)}\n\n[PLAYER QUESTION]\n{user_prompt}",
+    })
+
+    result = await llm_fleet.generate(msgs, system=COACH_SYSTEM_PROMPT, preferred_model_id=model_id)
+    result["tools_used"] = tools_used
+    return result
+
+
+async def coach_player_insights(
+    player_id: int,
+    question: Optional[str] = None,
+    model_id: Optional[str] = None,
+    history: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    insights = compute_player_insights(player_id)
+    # Trim bulky arrays for prompt efficiency
+    compact = {
+        "player": insights.get("player", {}).get("display_name"),
+        "total_games": insights.get("total_games"),
+        "analyzed_games": insights.get("analyzed_games"),
+        "record": insights.get("record"),
+        "by_color": insights.get("by_color"),
+        "accuracy": insights.get("accuracy"),
+        "playstyle": insights.get("playstyle"),
+        "ml_game_clusters": insights.get("ml_game_clusters"),
+        "time_management": insights.get("time_management"),
+        "top_openings": insights.get("openings", [])[:10],
+        "top_opponents": insights.get("opponents", [])[:8],
+        "recommendations": insights.get("recommendations"),
+    }
+
+    user_prompt = question or (
+        "Give me a structured coaching report based on my ML player insights: "
+        "1) My biggest strengths & playstyle archetype, 2) My top 2 leaks (openings & time management), "
+        "and 3) A concrete 2-week study plan with specific opening counters."
+    )
+    msgs = list(history or [])
+    msgs.append({
+        "role": "user",
+        "content": f"[ML PLAYER INSIGHTS JSON]\n{json.dumps(compact, indent=2)}\n\n[QUESTION]\n{user_prompt}",
+    })
+
+    result = await llm_fleet.generate(msgs, system=COACH_SYSTEM_PROMPT, preferred_model_id=model_id)
+    result["tools_used"] = ["get_player_insights_ml"]
+    return result
+
+
+async def opening_tutor_chat(
+    fen: str,
+    moves_san: List[str],
+    question: str,
+    model_id: Optional[str] = None,
+    history: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
+    book = await opening_service.get_explorer_data(fen)
+    tools_used = ["get_opening_info"]
+    sf_summary = ""
+    try:
+        sf = stockfish_service.analyze_position(fen, depth=14, multipv=2)
+        tools_used.append("analyze_position_stockfish")
+        if sf.get("lines"):
+            top = sf["lines"][0]
+            ev = f"Mate {top['mate_in']}" if top.get("mate_in") is not None else f"{(top['eval_cp'] or 0)/100:+.2f}"
+            sf_summary = f"Stockfish Eval: {ev}, Best Line: {' '.join(top['pv_san'][:6])}"
+    except Exception:
+        pass
+
+    op = book.get("opening") or {}
+    bm_str = ", ".join(m["san"] for m in book.get("book_moves", [])[:6])
+    ctx = (
+        f"Opening Line Played: {' '.join(moves_san) or '(Starting Position)'}\n"
+        f"FEN: {fen}\n"
+        f"Identified Opening: {op.get('eco', '')} {op.get('name', 'Custom/Out of Book')}\n"
+        f"Core Ideas: {op.get('ideas', 'N/A')}\n"
+        f"Popular Book Continuations: {bm_str or 'None in book'}\n"
+        f"{sf_summary}"
+    )
+    msgs = list(history or [])
+    msgs.append({"role": "user", "content": f"[OPENING CONTEXT]\n{ctx}\n\n[STUDENT QUESTION]\n{question}"})
+    result = await llm_fleet.generate(msgs, system=COACH_SYSTEM_PROMPT, preferred_model_id=model_id)
+    result["tools_used"] = tools_used
+    return result
