@@ -1,6 +1,5 @@
 import json
 import os
-from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 import chess
 import chess.polyglot
@@ -39,7 +38,6 @@ class OpeningService:
                     break
                 uci = move.uci()
                 board.push(move)
-                next_key = normalize_fen(board.fen())
                 children = self.fen_to_children.setdefault(prev_key, [])
                 if not any(c["uci"] == uci for c in children):
                     children.append({
@@ -52,7 +50,6 @@ class OpeningService:
                     })
             if valid:
                 final_key = normalize_fen(board.fen())
-                # Prefer more specific (longer move list) opening name if collision
                 existing = self.fen_to_opening.get(final_key)
                 if not existing or len(moves_san) >= existing.get("ply_count", 0):
                     self.fen_to_opening[final_key] = {
@@ -65,7 +62,6 @@ class OpeningService:
         return self.fen_to_opening.get(normalize_fen(fen))
 
     def identify_game_opening(self, san_moves: List[str]) -> Tuple[str, str, int]:
-        '''Returns (eco, opening_name, last_book_ply).'''
         board = chess.Board()
         eco = ""
         name = ""
@@ -130,18 +126,23 @@ class OpeningService:
                 if database != "masters":
                     params["ratings"] = ratings
                     params["speeds"] = speeds
+                headers = {"User-Agent": "LocalChessCoach/2.0"}
+                lichess_token = (settings.get("api_keys", {}) or {}).get("lichess", "").strip()
+                if lichess_token:
+                    headers["Authorization"] = f"Bearer {lichess_token}"
                 try:
                     async with httpx.AsyncClient(timeout=5.0) as client:
-                        resp = await client.get(url, params=params, headers={"User-Agent": "LocalChessCoach/1.0"})
+                        resp = await client.get(url, params=params, headers=headers)
                         if resp.status_code == 200:
                             online_data = resp.json()
                             self._explorer_cache[cache_key] = online_data
+                        elif resp.status_code == 401:
+                            online_error = "Lichess Explorer requires a free Lichess API token (add in Settings)"
                         else:
                             online_error = f"Lichess Explorer HTTP {resp.status_code}"
                 except Exception as exc:
                     online_error = f"Offline / Lichess unreachable: {type(exc).__name__}"
 
-        # Merge moves cleanly
         merged_moves: List[Dict[str, Any]] = []
         seen_uci = set()
 

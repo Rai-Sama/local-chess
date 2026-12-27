@@ -50,7 +50,7 @@ def score_to_white_cp_and_mate(score: chess.engine.PovScore) -> tuple[Optional[i
 
 
 class StockfishService:
-    def _open_engine(self) -> chess.engine.SimpleEngine:
+    def open_engine(self, threads: Optional[int] = None, hash_mb: Optional[int] = None) -> chess.engine.SimpleEngine:
         settings = load_settings()
         path = settings.get("stockfish_path", "")
         if not path or not os.path.isfile(path):
@@ -60,8 +60,8 @@ class StockfishService:
         engine = chess.engine.SimpleEngine.popen_uci(path)
         try:
             engine.configure({
-                "Threads": int(settings.get("stockfish_threads", 2)),
-                "Hash": int(settings.get("stockfish_hash_mb", 256)),
+                "Threads": int(threads or settings.get("stockfish_threads", 2)),
+                "Hash": int(hash_mb or settings.get("stockfish_hash_mb", 256)),
             })
         except Exception:
             pass
@@ -71,7 +71,7 @@ class StockfishService:
         settings = load_settings()
         path = settings.get("stockfish_path", "")
         try:
-            engine = self._open_engine()
+            engine = self.open_engine()
             name = engine.id.get("name", "Stockfish")
             author = engine.id.get("author", "")
             engine.quit()
@@ -100,7 +100,7 @@ class StockfishService:
                 "outcome": str(board.outcome().termination.name) if board.outcome() else "GAME_OVER",
             }
 
-        engine = self._open_engine()
+        engine = self.open_engine()
         try:
             infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
             if not isinstance(infos, list):
@@ -142,9 +142,15 @@ class StockfishService:
         finally:
             engine.quit()
 
-    def analyze_game(self, game_id: int, depth: Optional[int] = None) -> Dict[str, Any]:
+    def analyze_game(
+        self,
+        game_id: int,
+        depth: Optional[int] = None,
+        engine: Optional[chess.engine.SimpleEngine] = None,
+        multipv: int = 2,
+    ) -> Dict[str, Any]:
         settings = load_settings()
-        depth = depth or int(settings.get("stockfish_default_depth", 14))
+        depth = depth or int(settings.get("stockfish_bg_depth", 12))
 
         with get_db() as conn:
             game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
@@ -155,9 +161,14 @@ class StockfishService:
             ).fetchall()
 
         if not moves:
-            raise ValueError("Game has no moves to analyze")
+            with get_db() as conn:
+                conn.execute("UPDATE games SET analyzed=1, analysis_depth=? WHERE id=?", (depth, game_id))
+            return {"game_id": game_id, "depth": depth, "skipped": True}
 
-        engine = self._open_engine()
+        owns_engine = engine is None
+        if owns_engine:
+            engine = self.open_engine()
+
         try:
             white_accs: List[float] = []
             black_accs: List[float] = []
@@ -171,9 +182,8 @@ class StockfishService:
             book_plies = 0
             updates = []
 
-            # Evaluate starting position once
             prev_board = chess.Board(moves[0]["fen_before"])
-            prev_info = engine.analyse(prev_board, chess.engine.Limit(depth=depth), multipv=2)
+            prev_info = engine.analyse(prev_board, chess.engine.Limit(depth=depth), multipv=multipv)
             if not isinstance(prev_info, list):
                 prev_info = [prev_info]
 
@@ -183,14 +193,12 @@ class StockfishService:
                 board_before = chess.Board(m["fen_before"])
                 board_after = chess.Board(m["fen_after"])
 
-                # Top line before move
                 top_before = prev_info[0]
                 before_cp, before_mate = score_to_white_cp_and_mate(top_before["score"])
                 best_pv = top_before.get("pv", [])
                 best_move_uci = best_pv[0].uci() if best_pv else None
                 best_move_san = board_before.san(best_pv[0]) if best_pv else None
 
-                # Collect alternative lines from before position
                 pv_list = []
                 for inf in prev_info:
                     pv = inf.get("pv", [])
@@ -204,7 +212,6 @@ class StockfishService:
                         tmp.push(mv)
                     pv_list.append({"move": s_pv[0], "uci": pv[0].uci(), "eval_cp": c, "mate_in": mt, "pv_san": s_pv})
 
-                # Evaluate position after played move
                 if board_after.is_game_over():
                     if board_after.is_checkmate():
                         after_cp = 10000 if is_white else -10000
@@ -213,17 +220,15 @@ class StockfishService:
                         after_cp, after_mate = 0, None
                     next_info = None
                 else:
-                    next_info = engine.analyse(board_after, chess.engine.Limit(depth=depth), multipv=2)
+                    next_info = engine.analyse(board_after, chess.engine.Limit(depth=depth), multipv=multipv)
                     if not isinstance(next_info, list):
                         next_info = [next_info]
                     after_cp, after_mate = score_to_white_cp_and_mate(next_info[0]["score"])
 
-                # Centipawn loss from mover's perspective
                 b_cp = max(-1000, min(1000, before_cp or 0))
                 a_cp = max(-1000, min(1000, after_cp or 0))
                 cp_loss = max(0, (b_cp - a_cp) if is_white else (a_cp - b_cp))
 
-                # Win-pct accuracy
                 w_before = cp_to_win_pct(before_cp, before_mate)
                 w_after = cp_to_win_pct(after_cp, after_mate)
                 win_drop = max(0.0, (w_before - w_after) if is_white else ((100.0 - w_before) - (100.0 - w_after)))
@@ -307,7 +312,8 @@ class StockfishService:
                 "book_plies": book_plies,
             }
         finally:
-            engine.quit()
+            if owns_engine and engine is not None:
+                engine.quit()
 
 
 stockfish_service = StockfishService()

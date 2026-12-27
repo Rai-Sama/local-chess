@@ -5,6 +5,7 @@ from config import DB_PATH
 
 SCHEMA_SQL = '''
 PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS players (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,18 +92,19 @@ CREATE INDEX IF NOT EXISTS idx_games_white_player ON games(white_player_id);
 CREATE INDEX IF NOT EXISTS idx_games_black_player ON games(black_player_id);
 CREATE INDEX IF NOT EXISTS idx_games_eco ON games(eco);
 CREATE INDEX IF NOT EXISTS idx_games_date ON games(date_played);
+CREATE INDEX IF NOT EXISTS idx_games_analyzed ON games(analyzed);
 CREATE INDEX IF NOT EXISTS idx_moves_game_ply ON game_moves(game_id, ply);
 '''
 
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
         conn.executescript(SCHEMA_SQL)
         conn.commit()
 
 @contextmanager
 def get_db() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     try:

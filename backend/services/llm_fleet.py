@@ -29,22 +29,37 @@ class LLMFleet:
         for m in messages:
             role = "user" if m["role"] == "user" else "model"
             contents.append({"role": role, "parts": [{"text": m["content"]}]})
+
+        gen_cfg: Dict[str, Any] = {"temperature": 0.4, "maxOutputTokens": 2048}
+        # Keep thinking fast on Gemini 3/4 models so coaching replies arrive in 2-5s instead of 30s
+        if any(k in model for k in ("gemini-4", "gemini-helium", "gemini-3")):
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "minimal" if "lite" in model else "low"}
+
         payload: Dict[str, Any] = {
             "contents": contents,
-            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200},
+            "generationConfig": gen_cfg,
         }
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
-        async with httpx.AsyncClient(timeout=30.0) as client:
+
+        async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, params={"key": api_key}, json=payload)
+            if resp.status_code == 400 and "thinkingConfig" in resp.text:
+                # Retry cleanly without thinkingConfig if a model doesn't accept thinkingLevel
+                payload["generationConfig"].pop("thinkingConfig", None)
+                resp = await client.post(url, params={"key": api_key}, json=payload)
             if resp.status_code != 200:
-                raise LLMFleetError(f"Gemini HTTP {resp.status_code}: {resp.text[:200]}")
+                raise LLMFleetError(f"Gemini HTTP {resp.status_code}: {resp.text[:220]}")
             data = resp.json()
             candidates = data.get("candidates", [])
             if not candidates:
                 raise LLMFleetError("Gemini returned no candidates")
             parts = candidates[0].get("content", {}).get("parts", [])
-            return "".join(p.get("text", "") for p in parts).strip()
+            # Exclude internal thought parts if present
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if not text:
+                raise LLMFleetError("Gemini returned empty text")
+            return text
 
     async def _call_openai_compat(
         self, url: str, api_key: str, model: str, messages: List[Dict[str, str]], system: str, extra_headers: Optional[Dict[str, str]] = None
@@ -62,12 +77,12 @@ class LLMFleet:
             "model": model,
             "messages": full_msgs,
             "temperature": 0.4,
-            "max_tokens": 1200,
+            "max_tokens": 1800,
         }
-        async with httpx.AsyncClient(timeout=35.0) as client:
+        async with httpx.AsyncClient(timeout=25.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code != 200:
-                raise LLMFleetError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                raise LLMFleetError(f"HTTP {resp.status_code}: {resp.text[:220]}")
             data = resp.json()
             return data["choices"][0]["message"]["content"].strip()
 
@@ -82,7 +97,7 @@ class LLMFleet:
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code != 200:
-                raise LLMFleetError(f"Ollama HTTP {resp.status_code}: {resp.text[:200]}")
+                raise LLMFleetError(f"Ollama HTTP {resp.status_code}: {resp.text[:220]}")
             data = resp.json()
             return data.get("message", {}).get("content", "").strip()
 
@@ -100,7 +115,6 @@ class LLMFleet:
 
         candidates: List[Dict[str, Any]] = []
         if selected and selected != "auto":
-            # Pinned model first, then enabled fleet as backup if pinned fails
             pinned = next((f for f in fleet if f["id"] == selected), None)
             if pinned:
                 candidates.append(pinned)
@@ -136,7 +150,7 @@ class LLMFleet:
                         model,
                         messages,
                         system,
-                        extra_headers={"HTTP-Referer": "http://localhost:5173", "X-Title": "Local Chess Coach"},
+                        extra_headers={"HTTP-Referer": "http://localhost:8000", "X-Title": "Local Chess Coach"},
                     )
                 elif provider == "ollama":
                     text = await self._call_ollama(ollama_url, model, messages, system)
@@ -155,10 +169,10 @@ class LLMFleet:
                     "latency_ms": latency_ms,
                 }
             except Exception as exc:
-                tried.append({"model_id": item["id"], "error": str(exc)[:180]})
+                tried.append({"model_id": item["id"], "error": str(exc)[:200]})
 
         raise LLMFleetError(
-            "All models in the fleet failed. Please configure at least one API key (Gemini, Groq, or OpenRouter) in Settings or start Ollama locally. Attempts: "
+            "All models in the fleet failed. Configure at least one API key in Settings or .env, or start Ollama locally. Attempts: "
             + "; ".join(f"{t['model_id']} ({t['error']})" for t in tried)
         )
 

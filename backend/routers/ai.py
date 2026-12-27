@@ -17,6 +17,9 @@ class ExplainMoveRequest(BaseModel):
 
 class PlayerCoachRequest(BaseModel):
     player_id: int
+    time_class: str = "all"
+    include_unknown: bool = False
+    date_range: str = "all"
     question: Optional[str] = None
     model_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
@@ -54,6 +57,9 @@ async def ai_coach_player(body: PlayerCoachRequest):
     try:
         return await coach_player_insights(
             player_id=body.player_id,
+            time_class=body.time_class,
+            include_unknown=body.include_unknown,
+            date_range=body.date_range,
             question=body.question,
             model_id=body.model_id,
             history=body.history,

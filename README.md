@@ -1,32 +1,30 @@
-# Local Chess Coach
-A local-first chess analysis, player analytics, and AI coaching web application built for.
+# Local Chess Coach v3 (Linux Mint)
 
-## Features
-- **Local Stockfish 19 Engine**: Multi-PV position evaluation, full-game analysis with move classifications (`book`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`), accuracy %, and ACPL.
-- **Hybrid Opening Explorer**: Bundled local ECO database (112+ lines with strategic ideas) + optional Polyglot `.bin` books + live Lichess Opening Explorer API (Club & Masters win rates).
-- **Multi-Account Player Mapping**: Map multiple Chess.com and Lichess usernames to a single Player profile and sync game archives with automatic deduplication, or import PGNs (paste / `.pgn` file).
-- **ML Player Insights (`scikit-learn` + `numpy`)**:
-  - 6-axis Playstyle Radar & Archetype Classifier (cosine similarity)
-  - K-Means Game Clustering
-  - Time Management Analytics from `[%clk ...]` tags (phase averages, `<60s` time-trouble blunder multiplier, `<2s` rush errors)
-  - Opening Performance, Head-to-Head Opponent records, Suggested Counters to opening leaks, and New Opening recommendations.
-- **Free-Tier AI Fleet + Local Ollama Fallback**:
-  - Automatic failover across Gemini (`gemini-3.8-flash`, `gemini-4-hydrogen`), Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`), OpenRouter (`openrouter/free`, `gemma-4-31b-it:free`, `nemotron-3-ultra-550b-a55b:free`), and Local Ollama as the final fallback.
-  - Always displays which model answered (and whether it fell back), plus a persistent dropdown to switch or pin any model at any time.
-- **MCP Server (`backend/mcp_server.py`)**: Exposes Stockfish, Opening Explorer, ML Player Insights, and SQLite game search as standard Model Context Protocol tools.
+A local-first chess analysis, diagnostic player insights, and AI coaching web app for Linux Mint.
 
-## Quick Start 
+## What's New in v3
+- **Spacious Full-Width UI + Slide-Over AI Coach Drawer**: The AI Coach now opens in a portal-rendered slide-over drawer (`z-[100]`, never behind the navbar) so every page uses 100% full width.
+- **Always-On Stockfish 19 Multi-PV & Board Arrows**: Live Stockfish evaluation runs automatically on every move on both the Analysis and Opening Explorer boards, drawing color-coded arrows for the top 3 engine moves (`#1` Emerald, `#2` Teal, `#3` Amber) plus optional Book move arrows.
+- **Diagnostic Insights Filtered by Game Type & Color**:
+  - Filter by `All Timed`, `Blitz`, `Rapid`, `Bullet`, `Classical`, `Daily`, and Date Range (`30d`, `90d`, `1y`, `All Time`).
+  - **Unknown / Bot / Casual games excluded by default** (with an explicit toggle to include them).
+  - Separate **White**, **Black**, and **Combined** metrics across 5 spacious tabs (*Action Report*, *Phases & Blunders*, *Openings & Recs*, *Time & Tilt*, *Opponents*).
+  - Side-tagged opening recommendations (**For White** / **For Black**) and targeted counters.
+- **One-Click Routing Everywhere**:
+  - Click any blown winning position (`+3.0`), biggest blunder, or time-trouble collapse to jump straight to the **exact blunder ply** on the Analysis board.
+  - Click any opening or recommended counter on the Insights page to load its moves directly onto the Analysis board as a study line with live Stockfish arrows.
+
+## Upgrading Over Your Existing Folder (Preserves DB, `.env`, & Stockfish)
 ```bash
-unzip chess-coach-local.zip
+unzip -o chess-coach-local-v3.zip -d /tmp/v3_extract
+rsync -av \
+  --exclude='.env' \
+  --exclude='backend/data/chess_coach.db' \
+  --exclude='backend/data/settings.json' \
+  --exclude='bin/' \
+  /tmp/v3_extract/chess-coach-local/ ./chess-coach-local/
+
 cd chess-coach-local
-chmod +x setup.sh start.sh
-./setup.sh
+cd frontend && npm install && npm run build && cd ..
 ./start.sh
-```
-Open **Settings** in the app to add one or more free API keys (Google AI Studio, Groq, or OpenRouter) and/or detect your local Ollama models.
-
-## Running the Standalone MCP Server
-```bash
-source .venv/bin/activate
-python backend/mcp_server.py
 ```

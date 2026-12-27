@@ -14,18 +14,26 @@ ECO_PATH = DATA_DIR / "eco_openings.json"
 
 DEFAULT_FLEET: List[Dict[str, Any]] = [
     {
-        "id": "gemini:gemini-3.8-flash",
+        "id": "gemini:gemini-3.5-flash-lite",
         "provider": "gemini",
-        "model": "gemini-3.8-flash",
-        "label": "Gemini 3.8 Flash (Free Tier)",
+        "model": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite (Fastest Free)",
         "tier": "cloud_free",
         "enabled": True,
     },
     {
-        "id": "gemini:gemini-4-hydrogen",
+        "id": "gemini:gemini-helium",
         "provider": "gemini",
-        "model": "gemini-4-hydrogen",
-        "label": "Gemini 4 Hydrogen (Free Tier)",
+        "model": "gemini-helium",
+        "label": "Gemini Helium (Smart & Fast Free)",
+        "tier": "cloud_free",
+        "enabled": True,
+    },
+    {
+        "id": "gemini:gemini-3.8-flash",
+        "provider": "gemini",
+        "model": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash (Free Tier)",
         "tier": "cloud_free",
         "enabled": True,
     },
@@ -70,14 +78,6 @@ DEFAULT_FLEET: List[Dict[str, Any]] = [
         "enabled": True,
     },
     {
-        "id": "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
-        "provider": "openrouter",
-        "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "label": "OpenRouter Nemotron 3 Ultra (Free)",
-        "tier": "cloud_free",
-        "enabled": True,
-    },
-    {
         "id": "ollama:qwen2.5:7b",
         "provider": "ollama",
         "model": "qwen2.5:7b",
@@ -86,6 +86,7 @@ DEFAULT_FLEET: List[Dict[str, Any]] = [
         "enabled": True,
     },
 ]
+
 
 def detect_stockfish() -> str:
     env_path = os.getenv("STOCKFISH_PATH", "").strip()
@@ -100,35 +101,49 @@ def detect_stockfish() -> str:
             return found
     return str(local_bin)
 
+
+def _env_api_keys() -> Dict[str, str]:
+    return {
+        "gemini": os.getenv("GEMINI_API_KEY", "").strip(),
+        "groq": os.getenv("GROQ_API_KEY", "").strip(),
+        "openrouter": os.getenv("OPENROUTER_API_KEY", "").strip(),
+        "lichess": os.getenv("LICHESS_API_TOKEN", "").strip(),
+    }
+
+
 def default_settings() -> Dict[str, Any]:
     return {
         "stockfish_path": detect_stockfish(),
         "stockfish_threads": max(1, (os.cpu_count() or 4) // 2),
         "stockfish_hash_mb": 256,
         "stockfish_default_depth": 16,
+        "stockfish_bg_depth": 12,  # Balanced background backfill depth
         "stockfish_multipv": 3,
+        "auto_analyze_on_sync": True,
         "polyglot_book_path": "",
         "lichess_explorer_enabled": True,
-        "api_keys": {
-            "gemini": os.getenv("GEMINI_API_KEY", ""),
-            "groq": os.getenv("GROQ_API_KEY", ""),
-            "openrouter": os.getenv("OPENROUTER_API_KEY", ""),
-        },
+        "api_keys": _env_api_keys(),
         "ollama_base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
-        "selected_model": "auto",  # "auto" uses fleet order, or any fleet item "id"
+        "selected_model": "auto",
         "fleet": DEFAULT_FLEET,
     }
 
+
 def load_settings() -> Dict[str, Any]:
     defaults = default_settings()
+    env_keys = _env_api_keys()
     if not SETTINGS_PATH.exists():
         save_settings(defaults)
         return defaults
     try:
         saved = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-        # Merge top-level keys safely
         merged = {**defaults, **saved}
-        merged["api_keys"] = {**defaults["api_keys"], **saved.get("api_keys", {})}
+        saved_keys = saved.get("api_keys", {}) or {}
+        # Prefer non-empty saved key, otherwise fall back to .env key
+        merged["api_keys"] = {
+            k: (saved_keys.get(k) or "").strip() or env_keys.get(k, "")
+            for k in ("gemini", "groq", "openrouter", "lichess")
+        }
         if not merged.get("fleet"):
             merged["fleet"] = defaults["fleet"]
         if not merged.get("stockfish_path"):
@@ -136,6 +151,7 @@ def load_settings() -> Dict[str, Any]:
         return merged
     except Exception:
         return defaults
+
 
 def save_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)

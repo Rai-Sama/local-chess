@@ -1,6 +1,7 @@
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from services.analysis_queue import analysis_queue
 from services.stockfish_service import stockfish_service
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -14,7 +15,12 @@ class PositionRequest(BaseModel):
 
 class BatchAnalyzeRequest(BaseModel):
     game_ids: List[int]
-    depth: Optional[int] = 14
+    depth: Optional[int] = 12
+
+
+class QueueStartRequest(BaseModel):
+    player_id: Optional[int] = None
+    depth: Optional[int] = None
 
 
 @router.get("/engine/test")
@@ -31,9 +37,9 @@ def analyze_position(body: PositionRequest):
 
 
 @router.post("/game/{game_id}")
-def analyze_game(game_id: int, depth: Optional[int] = None):
+def analyze_game(game_id: int, depth: Optional[int] = 16):
     try:
-        return stockfish_service.analyze_game(game_id, depth=depth)
+        return stockfish_service.analyze_game(game_id, depth=depth, multipv=2)
     except Exception as exc:
         raise HTTPException(500, str(exc))
 
@@ -43,7 +49,32 @@ def batch_analyze(body: BatchAnalyzeRequest):
     results = []
     for gid in body.game_ids[:20]:
         try:
-            results.append(stockfish_service.analyze_game(gid, depth=body.depth))
+            results.append(stockfish_service.analyze_game(gid, depth=body.depth, multipv=1))
         except Exception as exc:
             results.append({"game_id": gid, "error": str(exc)})
     return {"analyzed": len(results), "results": results}
+
+
+@router.get("/queue/status")
+def queue_status():
+    return analysis_queue.status()
+
+
+@router.post("/queue/start")
+def queue_start(body: QueueStartRequest = QueueStartRequest()):
+    return analysis_queue.start(player_id=body.player_id, depth=body.depth)
+
+
+@router.post("/queue/pause")
+def queue_pause():
+    return analysis_queue.pause()
+
+
+@router.post("/queue/resume")
+def queue_resume():
+    return analysis_queue.resume()
+
+
+@router.post("/queue/stop")
+def queue_stop():
+    return analysis_queue.stop()

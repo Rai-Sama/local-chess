@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Save, Cpu, Key, ArrowUp, ArrowDown, RefreshCw } from "lucide-react";
+import { Save, Cpu, Key, ArrowUp, ArrowDown, RefreshCw, Sparkles } from "lucide-react";
 import { api } from "../api";
+import CollapsibleCard from "../components/CollapsibleCard";
 
 export default function SettingsPage({ onSettingsChanged }) {
   const [cfg, setCfg] = useState(null);
@@ -54,18 +55,18 @@ export default function SettingsPage({ onSettingsChanged }) {
   if (!cfg) return <div className="p-6 text-sm text-slate-400">Loading settings...</div>;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 p-4">
-      {/* Stockfish */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Cpu className="h-4 w-4 text-emerald-400" /> Local Stockfish Engine & Opening Book
-          </div>
+    <div className="mx-auto max-w-4xl space-y-4 p-4">
+      <CollapsibleCard
+        title="Local Stockfish Engine & Background Queue"
+        icon={Cpu}
+        iconClass="text-emerald-400"
+        defaultOpen={true}
+        headerRight={
           <button onClick={testSf} className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-emerald-300 hover:bg-slate-700">
             Test Stockfish
           </button>
-        </div>
-
+        }
+      >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
           <label className="space-y-1">
             <span className="text-slate-400">Stockfish Binary Path</span>
@@ -85,7 +86,18 @@ export default function SettingsPage({ onSettingsChanged }) {
             />
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Threads</span>
+            <span className="text-slate-400">Background Queue Depth (Balanced = 12)</span>
+            <input
+              type="number"
+              min={8}
+              max={18}
+              value={cfg.stockfish_bg_depth ?? 12}
+              onChange={(e) => setCfg({ ...cfg, stockfish_bg_depth: Number(e.target.value) })}
+              className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-slate-400">Threads (Interactive Analysis)</span>
             <input
               type="number"
               value={cfg.stockfish_threads}
@@ -93,28 +105,25 @@ export default function SettingsPage({ onSettingsChanged }) {
               className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-slate-400">Hash (MB)</span>
-            <input
-              type="number"
-              value={cfg.stockfish_hash_mb}
-              onChange={(e) => setCfg({ ...cfg, stockfish_hash_mb: Number(e.target.value) })}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
-            />
-          </label>
         </div>
+
+        <label className="mt-3 flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={cfg.auto_analyze_on_sync !== false}
+            onChange={(e) => setCfg({ ...cfg, auto_analyze_on_sync: e.target.checked })}
+          />
+          Automatically start background Stockfish analysis whenever accounts are synced
+        </label>
+
         {sfStatus && (
-          <div className={`rounded-lg p-2.5 text-xs ${sfStatus.ok ? "bg-emerald-950/40 text-emerald-300" : "bg-red-950/40 text-red-300"}`}>
+          <div className={`mt-3 rounded-lg p-2.5 text-xs ${sfStatus.ok ? "bg-emerald-950/40 text-emerald-300" : "bg-red-950/40 text-red-300"}`}>
             {sfStatus.ok ? `Connected: ${sfStatus.name} (${sfStatus.path})` : `Error: ${sfStatus.error}`}
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      {/* API Keys & Ollama */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Key className="h-4 w-4 text-amber-400" /> Free-Tier Cloud API Keys & Local Ollama
-        </div>
+      <CollapsibleCard title="API Keys (Cloud AI Fleet + Lichess Explorer) & Ollama" icon={Key} iconClass="text-amber-400" defaultOpen={true}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
           <label className="space-y-1">
             <span className="text-slate-400">Google AI Studio (Gemini) API Key</span>
@@ -147,6 +156,16 @@ export default function SettingsPage({ onSettingsChanged }) {
             />
           </label>
           <label className="space-y-1">
+            <span className="text-slate-400">Lichess API Token (for Live Opening Explorer win rates)</span>
+            <input
+              type="password"
+              value={cfg.api_keys?.lichess || ""}
+              onChange={(e) => setCfg({ ...cfg, api_keys: { ...cfg.api_keys, lichess: e.target.value } })}
+              placeholder="lip_... (optional, free on lichess.org)"
+              className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+            />
+          </label>
+          <label className="space-y-1 sm:col-span-2">
             <span className="text-slate-400">Local Ollama URL (Last Fallback)</span>
             <div className="flex gap-1.5">
               <input
@@ -154,7 +173,7 @@ export default function SettingsPage({ onSettingsChanged }) {
                 onChange={(e) => setCfg({ ...cfg, ollama_base_url: e.target.value })}
                 className="flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-              <button onClick={detectOllama} className="rounded bg-slate-800 px-2.5 py-1 hover:bg-slate-700" title="Detect local Ollama models">
+              <button onClick={detectOllama} className="rounded bg-slate-800 px-3 py-1 hover:bg-slate-700" title="Detect local Ollama models">
                 <RefreshCw className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -162,7 +181,7 @@ export default function SettingsPage({ onSettingsChanged }) {
         </div>
 
         {ollamaModels.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-slate-400">Detected local Ollama models:</span>
             {ollamaModels.map((m) => (
               <button
@@ -175,15 +194,10 @@ export default function SettingsPage({ onSettingsChanged }) {
             ))}
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      {/* Fleet Fallback Order */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-2">
-        <div className="text-sm font-semibold text-white">AI Model Fleet Fallback Order</div>
-        <p className="text-xs text-slate-400">
-          When set to Auto in the top bar, requests try enabled models from top to bottom (failing over automatically on rate limits or offline).
-        </p>
-        <div className="space-y-1.5 pt-1">
+      <CollapsibleCard title="AI Model Fleet Fallback Order" icon={Sparkles} iconClass="text-amber-400" defaultOpen={false}>
+        <div className="space-y-1.5">
           {cfg.fleet.map((m, idx) => (
             <div key={m.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs">
               <div className="flex items-center gap-2.5">
@@ -207,7 +221,7 @@ export default function SettingsPage({ onSettingsChanged }) {
             </div>
           ))}
         </div>
-      </div>
+      </CollapsibleCard>
 
       <div className="flex items-center gap-3">
         <button onClick={save} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500">

@@ -1,10 +1,11 @@
 import hashlib
 import io
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import chess.pgn
 import httpx
+from config import load_settings
 from database import get_db
 from services.opening_service import opening_service
 
@@ -22,7 +23,6 @@ def parse_clock_seconds(comment: str) -> Optional[float]:
 
 
 def parse_time_control(tc: str) -> Tuple[Optional[float], float, str]:
-    '''Returns (base_sec, increment_sec, time_class).'''
     if not tc or tc in ("-", "?"):
         return None, 0.0, "unknown"
     if "/" in tc:
@@ -75,12 +75,27 @@ def resolve_player_id(conn, name: str, platform: Optional[str] = None) -> Option
     return row["id"] if row else None
 
 
+def get_latest_game_date(username: str, source: str) -> Optional[str]:
+    '''Returns latest YYYY.MM.DD date stored for a given account username & source.'''
+    with get_db() as conn:
+        row = conn.execute(
+            '''
+            SELECT MAX(date_played) AS latest
+            FROM games
+            WHERE source = ? AND (lower(white_name) = lower(?) OR lower(black_name) = lower(?))
+              AND date_played LIKE '____.__.__'
+            ''',
+            (source, username, username),
+        ).fetchone()
+    return row["latest"] if row and row["latest"] else None
+
+
 def import_pgn_text(
     pgn_text: str,
     source: str = "pgn",
     platform_hint: Optional[str] = None,
     assign_player_id: Optional[int] = None,
-    assign_side: str = "auto",  # "auto", "white", "black"
+    assign_side: str = "auto",
 ) -> Dict[str, Any]:
     stream = io.StringIO(pgn_text)
     imported = 0
@@ -155,7 +170,6 @@ def import_pgn_text(
             if ply == 0:
                 continue
 
-            # Deduplication hash
             hash_basis = f"{white_name.lower()}|{black_name.lower()}|{date_played}|{result}|{' '.join(san_list)}"
             pgn_hash = hashlib.sha256(hash_basis.encode("utf-8")).hexdigest()
 
@@ -164,12 +178,10 @@ def import_pgn_text(
                 duplicates += 1
                 continue
 
-            # Opening identification (prefer local ECO trie, fallback to PGN headers)
             det_eco, det_name, book_plies = opening_service.identify_game_opening(san_list)
             eco = det_eco or headers.get("ECO", "")
             opening_name = det_name or headers.get("Opening", "") or headers.get("ECOUrl", "").split("/")[-1].replace("-", " ")
 
-            # Player linking
             white_pid = resolve_player_id(conn, white_name, platform_hint)
             black_pid = resolve_player_id(conn, black_name, platform_hint)
             if assign_player_id:
@@ -178,7 +190,6 @@ def import_pgn_text(
                 elif assign_side == "black":
                     black_pid = assign_player_id
                 else:
-                    # Auto: if neither matched, check player's display name or linked accounts; else assign to white if white matches
                     p_row = conn.execute("SELECT display_name FROM players WHERE id = ?", (assign_player_id,)).fetchone()
                     if p_row and p_row["display_name"].lower() == black_name.lower():
                         black_pid = assign_player_id
@@ -225,22 +236,56 @@ def import_pgn_text(
     return {"imported": imported, "duplicates": duplicates, "errors": errors, "game_ids": game_ids}
 
 
-async def sync_chesscom_account(player_id: int, username: str, max_months: int = 12) -> Dict[str, Any]:
-    headers = {"User-Agent": "LocalChessCoach/1.0 (Linux Mint local chess analyzer)"}
+def _archive_ym(url: str) -> Tuple[int, int]:
+    parts = url.rstrip("/").split("/")
+    try:
+        return int(parts[-2]), int(parts[-1])
+    except Exception:
+        return (0, 0)
+
+
+async def sync_chesscom_account(player_id: int, username: str, sync_mode: str = "incremental") -> Dict[str, Any]:
+    '''
+    sync_mode:
+      - 'incremental': fetch archives from the month of the latest stored game onward (or all-time if none stored yet)
+      - 'all_time': fetch every monthly archive
+      - 'recent_3m': last 3 monthly archives
+      - 'recent_12m': last 12 monthly archives
+    '''
+    headers = {"User-Agent": "LocalChessCoach/2.0 (Linux Mint local chess analyzer)"}
     u = username.strip().lower()
-    async with httpx.AsyncClient(timeout=20.0, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=30.0, headers=headers) as client:
         arch_resp = await client.get(f"https://api.chess.com/pub/player/{u}/games/archives")
         if arch_resp.status_code != 200:
             raise ValueError(f"Chess.com API error ({arch_resp.status_code}) for username '{username}'")
         archives = arch_resp.json().get("archives", [])
-        target_archives = archives[-max_months:] if max_months > 0 else archives
+
+        effective_mode = sync_mode
+        if sync_mode == "recent_3m":
+            target_archives = archives[-3:]
+        elif sync_mode == "recent_12m":
+            target_archives = archives[-12:]
+        elif sync_mode == "all_time":
+            target_archives = archives
+        else:
+            # incremental
+            latest = get_latest_game_date(username, "chesscom")
+            if latest:
+                y, m = int(latest[:4]), int(latest[5:7])
+                target_archives = [a for a in archives if _archive_ym(a) >= (y, m)]
+                effective_mode = f"incremental (since {y}-{m:02d})"
+            else:
+                target_archives = archives
+                effective_mode = "incremental (initial full pull)"
 
         total_imported = 0
         total_dupes = 0
+        archives_scanned = 0
         for arch_url in reversed(target_archives):
             g_resp = await client.get(arch_url)
             if g_resp.status_code != 200:
                 continue
+            archives_scanned += 1
             games = g_resp.json().get("games", [])
             pgns = [g["pgn"] for g in games if g.get("pgn") and g.get("rules", "chess") == "chess"]
             if pgns:
@@ -257,18 +302,51 @@ async def sync_chesscom_account(player_id: int, username: str, max_months: int =
     with get_db() as conn:
         conn.execute(
             "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'chesscom' AND lower(username) = lower(?)",
-            (datetime.utcnow().isoformat(), player_id, username),
+            (datetime.now(timezone.utc).isoformat(), player_id, username),
         )
-    return {"platform": "chesscom", "username": username, "imported": total_imported, "duplicates": total_dupes}
+    return {
+        "platform": "chesscom",
+        "username": username,
+        "mode": effective_mode,
+        "archives_scanned": archives_scanned,
+        "imported": total_imported,
+        "duplicates": total_dupes,
+    }
 
 
-async def sync_lichess_account(player_id: int, username: str, max_games: int = 200) -> Dict[str, Any]:
+async def sync_lichess_account(player_id: int, username: str, sync_mode: str = "incremental") -> Dict[str, Any]:
+    settings = load_settings()
     headers = {
         "Accept": "application/x-chess-pgn",
-        "User-Agent": "LocalChessCoach/1.0",
+        "User-Agent": "LocalChessCoach/2.0",
     }
-    params = {"clocks": "true", "opening": "true", "max": max_games}
-    async with httpx.AsyncClient(timeout=30.0, headers=headers) as client:
+    token = (settings.get("api_keys", {}) or {}).get("lichess", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    params: Dict[str, Any] = {"clocks": "true", "opening": "true"}
+    effective_mode = sync_mode
+
+    if sync_mode == "recent_3m":
+        params["max"] = 200
+    elif sync_mode == "recent_12m":
+        params["max"] = 500
+    elif sync_mode == "all_time":
+        pass  # No cap
+    else:
+        latest = get_latest_game_date(username, "lichess")
+        if latest:
+            try:
+                dt = datetime.strptime(latest, "%Y.%m.%d").replace(tzinfo=timezone.utc)
+                # Subtract 1 day buffer so timezone edge games aren't missed
+                params["since"] = int((dt.timestamp() - 86400) * 1000)
+                effective_mode = f"incremental (since {latest})"
+            except Exception:
+                pass
+        else:
+            effective_mode = "incremental (initial full pull)"
+
+    async with httpx.AsyncClient(timeout=120.0, headers=headers) as client:
         resp = await client.get(f"https://lichess.org/api/games/user/{username.strip()}", params=params)
         if resp.status_code != 200:
             raise ValueError(f"Lichess API error ({resp.status_code}) for username '{username}'")
@@ -283,6 +361,12 @@ async def sync_lichess_account(player_id: int, username: str, max_games: int = 2
     with get_db() as conn:
         conn.execute(
             "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'lichess' AND lower(username) = lower(?)",
-            (datetime.utcnow().isoformat(), player_id, username),
+            (datetime.now(timezone.utc).isoformat(), player_id, username),
         )
-    return {"platform": "lichess", "username": username, "imported": res["imported"], "duplicates": res["duplicates"]}
+    return {
+        "platform": "lichess",
+        "username": username,
+        "mode": effective_mode,
+        "imported": res["imported"],
+        "duplicates": res["duplicates"],
+    }

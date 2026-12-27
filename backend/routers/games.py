@@ -26,10 +26,26 @@ def list_games(
     eco: Optional[str] = None,
     analyzed: Optional[int] = None,
     search: Optional[str] = None,
-    limit: int = 100,
+    limit: int = 50,
     offset: int = 0,
 ):
-    sql = '''
+    where = "WHERE 1=1"
+    params: list = []
+    if player_id is not None:
+        where += " AND (g.white_player_id = ? OR g.black_player_id = ?)"
+        params.extend([player_id, player_id])
+    if eco:
+        where += " AND g.eco LIKE ?"
+        params.append(f"{eco}%")
+    if analyzed is not None:
+        where += " AND g.analyzed = ?"
+        params.append(analyzed)
+    if search:
+        q = f"%{search.lower()}%"
+        where += " AND (lower(g.white_name) LIKE ? OR lower(g.black_name) LIKE ? OR lower(g.opening_name) LIKE ? OR lower(g.eco) LIKE ?)"
+        params.extend([q, q, q, q])
+
+    sql = f'''
         SELECT g.id, g.source, g.date_played, g.time_control, g.time_class, g.result,
                g.white_name, g.black_name, g.white_elo, g.black_elo,
                g.white_player_id, g.black_player_id, g.eco, g.opening_name,
@@ -39,28 +55,16 @@ def list_games(
         FROM games g
         LEFT JOIN players pw ON g.white_player_id = pw.id
         LEFT JOIN players pb ON g.black_player_id = pb.id
-        WHERE 1=1
+        {where}
+        ORDER BY g.date_played DESC, g.id DESC
+        LIMIT ? OFFSET ?
     '''
-    params: list = []
-    if player_id is not None:
-        sql += " AND (g.white_player_id = ? OR g.black_player_id = ?)"
-        params.extend([player_id, player_id])
-    if eco:
-        sql += " AND g.eco LIKE ?"
-        params.append(f"{eco}%")
-    if analyzed is not None:
-        sql += " AND g.analyzed = ?"
-        params.append(analyzed)
-    if search:
-        q = f"%{search.lower()}%"
-        sql += " AND (lower(g.white_name) LIKE ? OR lower(g.black_name) LIKE ? OR lower(g.opening_name) LIKE ?)"
-        params.extend([q, q, q])
-    sql += " ORDER BY g.date_played DESC, g.id DESC LIMIT ? OFFSET ?"
-    params.extend([limit, offset])
+    count_sql = f"SELECT COUNT(*) AS c FROM games g {where}"
 
     with get_db() as conn:
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
-    return rows
+        total = conn.execute(count_sql, params).fetchone()["c"]
+        rows = [dict(r) for r in conn.execute(sql, [*params, limit, offset]).fetchall()]
+    return {"items": rows, "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/import/pgn")

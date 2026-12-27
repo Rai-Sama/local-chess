@@ -6,12 +6,12 @@ from services.opening_service import opening_service
 from services.stockfish_service import stockfish_service
 
 COACH_SYSTEM_PROMPT = '''You are a sharp, encouraging FIDE-titled Chess Coach inside a local Linux chess analysis app.
-You are ALWAYS grounded in real tool outputs from Stockfish 19, a Hybrid Opening Book (ECO + Lichess Explorer), and a scikit-learn ML player profiler.
+You are ALWAYS grounded in real tool outputs from Stockfish 19, a Hybrid Opening Book (ECO + Lichess Explorer), and a diagnostic ML player profiler.
 Rules:
-- Never hallucinate engine evaluations or statistics; cite the exact centipawn/mate scores, PV lines, and ML metrics provided in the context.
+- Never hallucinate engine evaluations or statistics; cite the exact centipawn/mate scores, phase CPLs, White vs Black splits, and metrics provided in context.
 - Keep explanations concrete, practical, and easy to follow using standard algebraic notation (SAN).
-- Highlight key tactical motifs (pins, forks, back-rank, hanging pieces) and positional plans (pawn breaks, outposts, king safety).
-- Use concise bullet points and bold key moves so the player can scan quickly while looking at the board.'''
+- Explicitly separate White vs Black advice whenever discussing openings or repertoire.
+- Format cleanly in Markdown with short headings, bullet points, and bold moves.'''
 
 
 async def explain_position_or_move(
@@ -24,7 +24,6 @@ async def explain_position_or_move(
     tools_used = []
     context_parts = [f"Current FEN: {fen}"]
 
-    # Tool 1: Opening book lookup
     book = await opening_service.get_explorer_data(fen)
     tools_used.append("get_opening_info")
     if book.get("opening"):
@@ -38,7 +37,6 @@ async def explain_position_or_move(
         )
         context_parts.append(f"Book Moves: {top_bm}")
 
-    # Tool 2: Local Stockfish 19 analysis
     try:
         sf = stockfish_service.analyze_position(fen, depth=15, multipv=3)
         tools_used.append("analyze_position_stockfish")
@@ -72,40 +70,50 @@ async def explain_position_or_move(
 
 async def coach_player_insights(
     player_id: int,
+    time_class: str = "all",
+    include_unknown: bool = False,
+    date_range: str = "all",
     question: Optional[str] = None,
     model_id: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
-    insights = compute_player_insights(player_id)
-    # Trim bulky arrays for prompt efficiency
+    insights = compute_player_insights(
+        player_id,
+        time_class=time_class,
+        include_unknown=include_unknown,
+        date_range=date_range,
+    )
     compact = {
         "player": insights.get("player", {}).get("display_name"),
+        "filters": insights.get("filters"),
         "total_games": insights.get("total_games"),
         "analyzed_games": insights.get("analyzed_games"),
-        "record": insights.get("record"),
-        "by_color": insights.get("by_color"),
-        "accuracy": insights.get("accuracy"),
-        "playstyle": insights.get("playstyle"),
-        "ml_game_clusters": insights.get("ml_game_clusters"),
-        "time_management": insights.get("time_management"),
-        "top_openings": insights.get("openings", [])[:10],
-        "top_opponents": insights.get("opponents", [])[:8],
+        "sides": insights.get("sides"),
+        "action_report": {
+            "going_right": insights.get("action_report", {}).get("going_right"),
+            "needs_work": insights.get("action_report", {}).get("needs_work"),
+        },
+        "time_management": {
+            k: v for k, v in (insights.get("time_management") or {}).items() if k != "time_collapses"
+        },
+        "top_white_openings": (insights.get("openings") or {}).get("white", [])[:6],
+        "top_black_openings": (insights.get("openings") or {}).get("black", [])[:6],
         "recommendations": insights.get("recommendations"),
     }
 
     user_prompt = question or (
-        "Give me a structured coaching report based on my ML player insights: "
-        "1) My biggest strengths & playstyle archetype, 2) My top 2 leaks (openings & time management), "
-        "and 3) A concrete 2-week study plan with specific opening counters."
+        "Give me a concrete, prioritized coaching report based on these filtered stats: "
+        "1) What is going right (White & Black), 2) My #1 rating leak by game phase & time control, "
+        "and 3) Specific White vs Black opening fixes + a 2-week training plan."
     )
     msgs = list(history or [])
     msgs.append({
         "role": "user",
-        "content": f"[ML PLAYER INSIGHTS JSON]\n{json.dumps(compact, indent=2)}\n\n[QUESTION]\n{user_prompt}",
+        "content": f"[DIAGNOSTIC PLAYER INSIGHTS JSON]\n{json.dumps(compact, indent=2)}\n\n[QUESTION]\n{user_prompt}",
     })
 
     result = await llm_fleet.generate(msgs, system=COACH_SYSTEM_PROMPT, preferred_model_id=model_id)
-    result["tools_used"] = ["get_player_insights_ml"]
+    result["tools_used"] = ["get_player_insights_diagnostic"]
     return result
 
 

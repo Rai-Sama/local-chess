@@ -1,7 +1,9 @@
-from typing import List, Optional
+from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from config import load_settings
 from database import get_db
+from services.analysis_queue import analysis_queue
 from services.pgn_importer import sync_chesscom_account, sync_lichess_account
 
 router = APIRouter(prefix="/api/players", tags=["players"])
@@ -13,13 +15,13 @@ class PlayerCreate(BaseModel):
 
 
 class AccountLink(BaseModel):
-    platform: str  # chesscom | lichess | otb | other
+    platform: str
     username: str
 
 
 class SyncRequest(BaseModel):
-    max_months: int = 12
-    max_lichess_games: int = 200
+    sync_mode: str = "incremental"  # incremental | all_time | recent_3m | recent_12m
+    auto_analyze: Optional[bool] = None
 
 
 @router.get("")
@@ -32,11 +34,16 @@ def list_players():
                     "SELECT * FROM player_accounts WHERE player_id = ? ORDER BY platform, username", (p["id"],)
                 ).fetchall()
             ]
-            cnt = conn.execute(
-                "SELECT COUNT(*) AS c FROM games WHERE white_player_id = ? OR black_player_id = ?",
+            row = conn.execute(
+                '''
+                SELECT COUNT(*) AS total,
+                       SUM(CASE WHEN analyzed = 1 THEN 1 ELSE 0 END) AS analyzed_count
+                FROM games WHERE white_player_id = ? OR black_player_id = ?
+                ''',
                 (p["id"], p["id"]),
-            ).fetchone()["c"]
-            p["game_count"] = cnt
+            ).fetchone()
+            p["game_count"] = row["total"] or 0
+            p["analyzed_count"] = row["analyzed_count"] or 0
     return players
 
 
@@ -49,7 +56,6 @@ def create_player(body: PlayerCreate):
         try:
             cur = conn.execute("INSERT INTO players (display_name, notes) VALUES (?, ?)", (name, body.notes))
             pid = cur.lastrowid
-            # Also retroactively link any existing games matching display_name
             conn.execute("UPDATE games SET white_player_id = ? WHERE white_player_id IS NULL AND lower(white_name) = lower(?)", (pid, name))
             conn.execute("UPDATE games SET black_player_id = ? WHERE black_player_id IS NULL AND lower(black_name) = lower(?)", (pid, name))
         except Exception as exc:
@@ -79,15 +85,8 @@ def add_account(player_id: int, body: AccountLink):
                 "INSERT INTO player_accounts (player_id, platform, username) VALUES (?, ?, ?)",
                 (player_id, platform, username),
             )
-            # Retroactively map existing games played under this username to this player
-            conn.execute(
-                "UPDATE games SET white_player_id = ? WHERE lower(white_name) = lower(?)",
-                (player_id, username),
-            )
-            conn.execute(
-                "UPDATE games SET black_player_id = ? WHERE lower(black_name) = lower(?)",
-                (player_id, username),
-            )
+            conn.execute("UPDATE games SET white_player_id = ? WHERE lower(white_name) = lower(?)", (player_id, username))
+            conn.execute("UPDATE games SET black_player_id = ? WHERE lower(black_name) = lower(?)", (player_id, username))
         except Exception as exc:
             raise HTTPException(400, f"Could not link account: {exc}")
     return {"ok": True}
@@ -110,15 +109,34 @@ async def sync_player_accounts(player_id: int, body: SyncRequest = SyncRequest()
         ]
     if not accounts:
         raise HTTPException(400, "No linked Chess.com or Lichess accounts found for this player.")
+
     results = []
+    total_new = 0
     for acc in accounts:
         try:
             if acc["platform"] == "chesscom":
-                res = await sync_chesscom_account(player_id, acc["username"], max_months=body.max_months)
+                res = await sync_chesscom_account(player_id, acc["username"], sync_mode=body.sync_mode)
+                total_new += res.get("imported", 0)
                 results.append(res)
             elif acc["platform"] == "lichess":
-                res = await sync_lichess_account(player_id, acc["username"], max_games=body.max_lichess_games)
+                res = await sync_lichess_account(player_id, acc["username"], sync_mode=body.sync_mode)
+                total_new += res.get("imported", 0)
                 results.append(res)
         except Exception as exc:
             results.append({"platform": acc["platform"], "username": acc["username"], "error": str(exc)})
-    return {"player_id": player_id, "results": results}
+
+    settings = load_settings()
+    should_analyze = body.auto_analyze if body.auto_analyze is not None else bool(settings.get("auto_analyze_on_sync", True))
+    queue_started = False
+    if should_analyze:
+        # Start/resume background analysis for any unanalyzed games for this player
+        st = analysis_queue.start(player_id=player_id, depth=int(settings.get("stockfish_bg_depth", 12)))
+        queue_started = st.get("running", False)
+
+    return {
+        "player_id": player_id,
+        "sync_mode": body.sync_mode,
+        "total_new_games": total_new,
+        "queue_started": queue_started,
+        "results": results,
+    }
