@@ -12,6 +12,8 @@ DB_PATH = DATA_DIR / "chess_coach.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 ECO_PATH = DATA_DIR / "eco_openings.json"
 
+MASK_PREFIX = "••••••••"
+
 DEFAULT_FLEET: List[Dict[str, Any]] = [
     {
         "id": "gemini:gemini-3.5-flash-lite",
@@ -88,6 +90,32 @@ DEFAULT_FLEET: List[Dict[str, Any]] = [
 ]
 
 
+def mask_api_key(key: str) -> str:
+    k = (key or "").strip()
+    if not k:
+        return ""
+    if len(k) <= 4:
+        return MASK_PREFIX
+    return f"{MASK_PREFIX}{k[-4:]}"
+
+
+def is_masked_key(val: str) -> bool:
+    return (val or "").startswith(MASK_PREFIX)
+
+
+def validate_stockfish_path(path_str: str) -> str:
+    p = (path_str or "").strip()
+    if not p:
+        return detect_stockfish()
+    resolved = Path(p).expanduser().resolve()
+    name_l = resolved.name.lower()
+    if "stockfish" not in name_l:
+        raise ValueError("stockfish_path must point to a Stockfish binary (filename must contain 'stockfish').")
+    if resolved.exists() and not resolved.is_file():
+        raise ValueError("stockfish_path must be a file, not a directory.")
+    return str(resolved)
+
+
 def detect_stockfish() -> str:
     env_path = os.getenv("STOCKFISH_PATH", "").strip()
     if env_path and os.path.isfile(env_path):
@@ -117,7 +145,7 @@ def default_settings() -> Dict[str, Any]:
         "stockfish_threads": max(1, (os.cpu_count() or 4) // 2),
         "stockfish_hash_mb": 256,
         "stockfish_default_depth": 16,
-        "stockfish_bg_depth": 12,  # Balanced background backfill depth
+        "stockfish_bg_depth": 12,
         "stockfish_multipv": 3,
         "auto_analyze_on_sync": True,
         "polyglot_book_path": "",
@@ -139,7 +167,6 @@ def load_settings() -> Dict[str, Any]:
         saved = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
         merged = {**defaults, **saved}
         saved_keys = saved.get("api_keys", {}) or {}
-        # Prefer non-empty saved key, otherwise fall back to .env key
         merged["api_keys"] = {
             k: (saved_keys.get(k) or "").strip() or env_keys.get(k, "")
             for k in ("gemini", "groq", "openrouter", "lichess")
@@ -151,6 +178,14 @@ def load_settings() -> Dict[str, Any]:
         return merged
     except Exception:
         return defaults
+
+
+def public_settings(raw: Dict[str, Any]) -> Dict[str, Any]:
+    '''Return settings with API keys masked for safe frontend display.'''
+    out = dict(raw)
+    keys = raw.get("api_keys", {}) or {}
+    out["api_keys"] = {k: mask_api_key(keys.get(k, "")) for k in ("gemini", "groq", "openrouter", "lichess")}
+    return out
 
 
 def save_settings(data: Dict[str, Any]) -> Dict[str, Any]:

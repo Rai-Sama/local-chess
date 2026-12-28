@@ -116,6 +116,7 @@ export default function App() {
 
       <AiCoachDrawer
         open={coachOpen}
+        contextKey={`${activeTab}:${coachConfig?.subtitle || ""}`}
         onClose={() => setCoachOpen(false)}
         title={coachConfig?.title || "AI Chess Coach"}
         subtitle={coachConfig?.subtitle || ""}

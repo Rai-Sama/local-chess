@@ -5,12 +5,18 @@ import CollapsibleCard from "../components/CollapsibleCard";
 
 export default function SettingsPage({ onSettingsChanged }) {
   const [cfg, setCfg] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
   const [sfStatus, setSfStatus] = useState(null);
   const [ollamaModels, setOllamaModels] = useState([]);
   const [savedMsg, setSavedMsg] = useState("");
 
+  function fetchCfg() {
+    setLoadErr("");
+    api.getSettings().then(setCfg).catch((err) => setLoadErr(err.message || "Failed to load settings"));
+  }
+
   useEffect(() => {
-    api.getSettings().then(setCfg);
+    fetchCfg();
   }, []);
 
   async function save() {
@@ -52,6 +58,14 @@ export default function SettingsPage({ onSettingsChanged }) {
     setCfg({ ...cfg, fleet: next });
   }
 
+  if (loadErr) return (
+    <div className="mx-auto max-w-2xl p-6">
+      <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-4 text-sm text-red-200 space-y-2">
+        <div>Could not load settings: {loadErr}</div>
+        <button onClick={fetchCfg} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-white hover:bg-slate-700">Retry</button>
+      </div>
+    </div>
+  );
   if (!cfg) return <div className="p-6 text-sm text-slate-400">Loading settings...</div>;
 
   return (

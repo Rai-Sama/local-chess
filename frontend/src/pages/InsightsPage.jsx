@@ -159,12 +159,12 @@ export default function InsightsPage({
           <div className="flex items-center gap-2">
             {unanalyzed > 0 && (
               <button
-                onClick={() => api.queueStart(Number(playerId), 12).then(onRefreshQueue)}
+                onClick={() => api.queueStart(Number(playerId), null).then(onRefreshQueue)}
                 disabled={queueStatus?.running}
                 className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
               >
                 <Cpu className="h-3.5 w-3.5" />
-                {queueStatus?.running ? "Stockfish Running..." : `Analyze ${unanalyzed} Unanalyzed (d=12)`}
+                {queueStatus?.running ? "Stockfish Running..." : `Analyze ${unanalyzed} Unanalyzed`}
               </button>
             )}
             <button

@@ -44,7 +44,7 @@ PY
     echo "      Fetching: $SF_URL"
     curl -fL "$SF_URL" -o "$TMP_DIR/stockfish.tar"
     tar -xf "$TMP_DIR/stockfish.tar" -C "$TMP_DIR"
-    SF_BIN="$(find "$TMP_DIR" -type f -name 'stockfish*' ! -name '*.tar*' ! -name '*.txt' ! -name '*.md' | head -n 1)"
+    SF_BIN="$(find "$TMP_DIR" -type f -executable -name 'stockfish*' ! -name '*.tar*' ! -name '*.txt' ! -name '*.md' ! -name '*.sh' | head -n 1)"
     if [ -n "$SF_BIN" ]; then
       cp "$SF_BIN" "$PROJECT_DIR/bin/stockfish"
       chmod +x "$PROJECT_DIR/bin/stockfish"

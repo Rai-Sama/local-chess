@@ -1,10 +1,13 @@
 import json
 import os
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 import chess
 import chess.polyglot
 import httpx
 from config import ECO_PATH, load_settings
+
+EXPLORER_CACHE_MAX = 500
 
 
 def normalize_fen(fen: str) -> str:
@@ -17,8 +20,20 @@ class OpeningService:
         self.fen_to_opening: Dict[str, Dict[str, Any]] = {}
         self.fen_to_children: Dict[str, List[Dict[str, Any]]] = {}
         self.all_openings: List[Dict[str, Any]] = []
-        self._explorer_cache: Dict[str, Dict[str, Any]] = {}
+        self._explorer_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self._load_eco()
+
+    def _cache_get(self, key: str) -> Optional[Dict[str, Any]]:
+        val = self._explorer_cache.get(key)
+        if val is not None:
+            self._explorer_cache.move_to_end(key)
+        return val
+
+    def _cache_put(self, key: str, val: Dict[str, Any]) -> None:
+        self._explorer_cache[key] = val
+        self._explorer_cache.move_to_end(key)
+        while len(self._explorer_cache) > EXPLORER_CACHE_MAX:
+            self._explorer_cache.popitem(last=False)
 
     def _load_eco(self) -> None:
         if not ECO_PATH.exists():
@@ -118,15 +133,16 @@ class OpeningService:
         online_error = None
         if settings.get("lichess_explorer_enabled", True):
             cache_key = f"{database}:{ratings}:{speeds}:{norm}"
-            if cache_key in self._explorer_cache:
-                online_data = self._explorer_cache[cache_key]
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                online_data = cached
             else:
                 url = "https://explorer.lichess.ovh/masters" if database == "masters" else "https://explorer.lichess.ovh/lichess"
                 params = {"fen": fen, "moves": 10, "topGames": 4}
                 if database != "masters":
                     params["ratings"] = ratings
                     params["speeds"] = speeds
-                headers = {"User-Agent": "LocalChessCoach/2.0"}
+                headers = {"User-Agent": "LocalChessCoach/4.0"}
                 lichess_token = (settings.get("api_keys", {}) or {}).get("lichess", "").strip()
                 if lichess_token:
                     headers["Authorization"] = f"Bearer {lichess_token}"
@@ -135,7 +151,7 @@ class OpeningService:
                         resp = await client.get(url, params=params, headers=headers)
                         if resp.status_code == 200:
                             online_data = resp.json()
-                            self._explorer_cache[cache_key] = online_data
+                            self._cache_put(cache_key, online_data)
                         elif resp.status_code == 401:
                             online_error = "Lichess Explorer requires a free Lichess API token (add in Settings)"
                         else:

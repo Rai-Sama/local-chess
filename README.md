@@ -1,6 +1,6 @@
-# Local Chess Coach v3 
+# Local Chess Coach v3 (Linux Mint)
 
-A local-first chess analysis, diagnostic player insights, and AI coaching web app for.
+A local-first chess analysis, diagnostic player insights, and AI coaching web app for Linux Mint.
 
 ## What's New in v3
 - **Spacious Full-Width UI + Slide-Over AI Coach Drawer**: The AI Coach now opens in a portal-rendered slide-over drawer (`z-[100]`, never behind the navbar) so every page uses 100% full width.

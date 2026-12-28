@@ -55,8 +55,8 @@ export const api = {
     return req("/api/games/import/file", { method: "POST", body: fd });
   },
 
-  analyzePosition: (fen, depth = 15, multipv = 3) =>
-    req("/api/analysis/position", { method: "POST", body: JSON.stringify({ fen, depth, multipv }) }),
+  analyzePosition: (fen, depth = 15, multipv = 3, signal = undefined) =>
+    req("/api/analysis/position", { method: "POST", body: JSON.stringify({ fen, depth, multipv }), signal }),
   analyzeGame: (gameId, depth = 16) =>
     req(`/api/analysis/game/${gameId}?depth=${depth}`, { method: "POST" }),
   batchAnalyze: (game_ids, depth = 12) =>
