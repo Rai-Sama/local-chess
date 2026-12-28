@@ -20,7 +20,7 @@ class AccountLink(BaseModel):
 
 
 class SyncRequest(BaseModel):
-    sync_mode: str = "incremental"  # incremental | all_time | recent_3m | recent_12m
+    sync_mode: str = "incremental"
     auto_analyze: Optional[bool] = None
 
 
@@ -85,8 +85,25 @@ def add_account(player_id: int, body: AccountLink):
                 "INSERT INTO player_accounts (player_id, platform, username) VALUES (?, ?, ?)",
                 (player_id, platform, username),
             )
-            conn.execute("UPDATE games SET white_player_id = ? WHERE lower(white_name) = lower(?)", (player_id, username))
-            conn.execute("UPDATE games SET black_player_id = ? WHERE lower(black_name) = lower(?)", (player_id, username))
+            # Scope retroactive game linking to matching platform so identical usernames on different sites don't collide
+            if platform in ("chesscom", "lichess"):
+                conn.execute(
+                    "UPDATE games SET white_player_id = ? WHERE lower(white_name) = lower(?) AND source = ?",
+                    (player_id, username, platform),
+                )
+                conn.execute(
+                    "UPDATE games SET black_player_id = ? WHERE lower(black_name) = lower(?) AND source = ?",
+                    (player_id, username, platform),
+                )
+            else:
+                conn.execute(
+                    "UPDATE games SET white_player_id = ? WHERE white_player_id IS NULL AND lower(white_name) = lower(?)",
+                    (player_id, username),
+                )
+                conn.execute(
+                    "UPDATE games SET black_player_id = ? WHERE black_player_id IS NULL AND lower(black_name) = lower(?)",
+                    (player_id, username),
+                )
         except Exception as exc:
             raise HTTPException(400, f"Could not link account: {exc}")
     return {"ok": True}
@@ -129,7 +146,6 @@ async def sync_player_accounts(player_id: int, body: SyncRequest = SyncRequest()
     should_analyze = body.auto_analyze if body.auto_analyze is not None else bool(settings.get("auto_analyze_on_sync", True))
     queue_started = False
     if should_analyze:
-        # Start/resume background analysis for any unanalyzed games for this player
         st = analysis_queue.start(player_id=player_id, depth=int(settings.get("stockfish_bg_depth", 12)))
         queue_started = st.get("running", False)
 

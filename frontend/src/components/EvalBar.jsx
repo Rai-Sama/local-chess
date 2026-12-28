@@ -5,8 +5,13 @@ export default function EvalBar({ evalCp = 0, mateIn = null, orientation = "whit
   let label = "0.0";
 
   if (mateIn !== null && mateIn !== undefined) {
-    whitePct = mateIn > 0 ? 98 : 2;
-    label = `M${Math.abs(mateIn)}`;
+    if (mateIn === 0) {
+      whitePct = (evalCp || 0) > 0 ? 98 : 2;
+      label = "#";
+    } else {
+      whitePct = mateIn > 0 ? 98 : 2;
+      label = `M${Math.abs(mateIn)}`;
+    }
   } else if (evalCp !== null && evalCp !== undefined) {
     const clamped = Math.max(-1000, Math.min(1000, evalCp));
     whitePct = 50 + (clamped / 1000) * 46;

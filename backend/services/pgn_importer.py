@@ -1,17 +1,18 @@
+import asyncio
 import hashlib
 import io
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-
 import chess.pgn
 import httpx
 from config import load_settings
 from database import get_db
-
 from services.opening_service import opening_service
 
 CLK_RE = re.compile(r"\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]")
+BATCH_COMMIT_SIZE = 50
+MAX_CONSECUTIVE_PARSE_ERRORS = 10
 
 
 def parse_clock_seconds(comment: str) -> Optional[float]:
@@ -78,7 +79,6 @@ def resolve_player_id(conn, name: str, platform: Optional[str] = None) -> Option
 
 
 def get_latest_game_date(username: str, source: str) -> Optional[str]:
-    '''Returns latest YYYY.MM.DD date stored for a given account username & source.'''
     with get_db() as conn:
         row = conn.execute(
             '''
@@ -92,6 +92,77 @@ def get_latest_game_date(username: str, source: str) -> Optional[str]:
     return row["latest"] if row and row["latest"] else None
 
 
+def _flush_batch(
+    batch: List[Dict[str, Any]],
+    platform_hint: Optional[str],
+    assign_player_id: Optional[int],
+    assign_side: str,
+) -> Tuple[int, int, List[int]]:
+    if not batch:
+        return 0, 0, []
+    imported = 0
+    duplicates = 0
+    game_ids: List[int] = []
+    with get_db() as conn:
+        assign_display = None
+        if assign_player_id:
+            p_row = conn.execute("SELECT display_name FROM players WHERE id = ?", (assign_player_id,)).fetchone()
+            assign_display = p_row["display_name"].lower() if p_row else None
+
+        for item in batch:
+            exists = conn.execute("SELECT id FROM games WHERE pgn_hash = ?", (item["pgn_hash"],)).fetchone()
+            if exists:
+                duplicates += 1
+                continue
+
+            white_pid = resolve_player_id(conn, item["white_name"], platform_hint)
+            black_pid = resolve_player_id(conn, item["black_name"], platform_hint)
+            if assign_player_id:
+                if assign_side == "white":
+                    white_pid = assign_player_id
+                elif assign_side == "black":
+                    black_pid = assign_player_id
+                else:
+                    if assign_display and assign_display == item["black_name"].lower():
+                        black_pid = assign_player_id
+                    elif assign_display and assign_display == item["white_name"].lower():
+                        white_pid = assign_player_id
+                    elif white_pid is None and black_pid is None:
+                        white_pid = assign_player_id
+
+            cur = conn.execute(
+                '''
+                INSERT INTO games (
+                    pgn_hash, source, source_game_id, event, site, date_played,
+                    time_control, time_class, result, termination,
+                    white_name, black_name, white_elo, black_elo,
+                    white_player_id, black_player_id, eco, opening_name,
+                    pgn_text, total_plies, has_clock_data, book_plies
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''',
+                (
+                    item["pgn_hash"], item["source"], item["source_game_id"], item["event"], item["site"],
+                    item["date_played"], item["tc"], item["time_class"], item["result"], item["termination"],
+                    item["white_name"], item["black_name"], item["white_elo"], item["black_elo"],
+                    white_pid, black_pid, item["eco"], item["opening_name"],
+                    item["single_pgn"], item["ply"], item["has_clock"], item["book_plies"],
+                ),
+            )
+            gid = cur.lastrowid
+            conn.executemany(
+                '''
+                INSERT INTO game_moves (
+                    game_id, ply, san, uci, fen_before, fen_after,
+                    clock_sec, time_spent_sec, is_book, opening_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''',
+                [(gid, *r) for r in item["move_rows"]],
+            )
+            imported += 1
+            game_ids.append(gid)
+    return imported, duplicates, game_ids
+
+
 def import_pgn_text(
     pgn_text: str,
     source: str = "pgn",
@@ -102,36 +173,46 @@ def import_pgn_text(
     stream = io.StringIO(pgn_text)
     imported = 0
     duplicates = 0
+    skipped_variants = 0
     errors = 0
+    consecutive_errors = 0
     game_ids: List[int] = []
+    batch: List[Dict[str, Any]] = []
 
-    with get_db() as conn:
-        while True:
-            try:
-                game = chess.pgn.read_game(stream)
-            except Exception:
-                errors += 1
+    while True:
+        try:
+            game = chess.pgn.read_game(stream)
+            consecutive_errors = 0
+        except Exception:
+            errors += 1
+            consecutive_errors += 1
+            if consecutive_errors >= MAX_CONSECUTIVE_PARSE_ERRORS:
                 break
-            if game is None:
-                break
+            continue
 
-            headers = game.headers
-            variant = headers.get("Variant", "Standard").strip()
-            if variant and variant.lower() != "standard":
-                continue
-            white_name = headers.get("White", "Unknown")
-            black_name = headers.get("Black", "Unknown")
-            date_played = headers.get("UTCDate") or headers.get("Date", "")
-            site = headers.get("Site", "")
-            event = headers.get("Event", "")
-            result = headers.get("Result", "*")
-            tc = headers.get("TimeControl", "")
-            termination = headers.get("Termination", "")
-            white_elo = safe_int(headers.get("WhiteElo"))
-            black_elo = safe_int(headers.get("BlackElo"))
+        if game is None:
+            break
 
-            base_sec, inc_sec, time_class = parse_time_control(tc)
+        headers = game.headers
+        variant = (headers.get("Variant") or "Standard").strip()
+        if variant and variant.lower() != "standard":
+            skipped_variants += 1
+            continue
 
+        white_name = headers.get("White", "Unknown")
+        black_name = headers.get("Black", "Unknown")
+        date_played = headers.get("UTCDate") or headers.get("Date", "")
+        site = headers.get("Site", "")
+        event = headers.get("Event", "")
+        result = headers.get("Result", "*")
+        tc = headers.get("TimeControl", "")
+        termination = headers.get("Termination", "")
+        white_elo = safe_int(headers.get("WhiteElo"))
+        black_elo = safe_int(headers.get("BlackElo"))
+
+        base_sec, inc_sec, time_class = parse_time_control(tc)
+
+        try:
             board = game.board()
             move_rows = []
             san_list = []
@@ -171,74 +252,55 @@ def import_pgn_text(
                     1 if hit else 0, hit["name"] if hit else ""
                 ))
                 node = next_node
+        except Exception:
+            errors += 1
+            continue
 
-            if ply == 0:
-                continue
+        if ply == 0:
+            continue
 
-            hash_basis = f"{white_name.lower()}|{black_name.lower()}|{date_played}|{result}|{' '.join(san_list)}"
-            pgn_hash = hashlib.sha256(hash_basis.encode("utf-8")).hexdigest()
+        hash_basis = f"{white_name.lower()}|{black_name.lower()}|{date_played}|{result}|{' '.join(san_list)}"
+        pgn_hash = hashlib.sha256(hash_basis.encode("utf-8")).hexdigest()
 
-            exists = conn.execute("SELECT id FROM games WHERE pgn_hash = ?", (pgn_hash,)).fetchone()
-            if exists:
-                duplicates += 1
-                continue
+        det_eco, det_name, book_plies = opening_service.identify_game_opening(san_list)
+        eco = det_eco or headers.get("ECO", "")
+        opening_name = det_name or headers.get("Opening", "") or headers.get("ECOUrl", "").split("/")[-1].replace("-", " ")
 
-            det_eco, det_name, book_plies = opening_service.identify_game_opening(san_list)
-            eco = det_eco or headers.get("ECO", "")
-            opening_name = det_name or headers.get("Opening", "") or headers.get("ECOUrl", "").split("/")[-1].replace("-", " ")
+        exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=True)
+        single_pgn = game.accept(exporter)
+        source_game_id = headers.get("Link", "") or site
 
-            white_pid = resolve_player_id(conn, white_name, platform_hint)
-            black_pid = resolve_player_id(conn, black_name, platform_hint)
-            if assign_player_id:
-                if assign_side == "white":
-                    white_pid = assign_player_id
-                elif assign_side == "black":
-                    black_pid = assign_player_id
-                else:
-                    p_row = conn.execute("SELECT display_name FROM players WHERE id = ?", (assign_player_id,)).fetchone()
-                    if p_row and p_row["display_name"].lower() == black_name.lower():
-                        black_pid = assign_player_id
-                    elif p_row and p_row["display_name"].lower() == white_name.lower():
-                        white_pid = assign_player_id
-                    elif white_pid is None and black_pid is None:
-                        white_pid = assign_player_id
+        batch.append({
+            "pgn_hash": pgn_hash, "source": source, "source_game_id": source_game_id,
+            "event": event, "site": site, "date_played": date_played,
+            "tc": tc, "time_class": time_class, "result": result, "termination": termination,
+            "white_name": white_name, "black_name": black_name,
+            "white_elo": white_elo, "black_elo": black_elo,
+            "eco": eco, "opening_name": opening_name, "single_pgn": single_pgn,
+            "ply": ply, "has_clock": has_clock, "book_plies": book_plies,
+            "move_rows": move_rows,
+        })
 
-            exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=True)
-            single_pgn = game.accept(exporter)
-            source_game_id = headers.get("Link", "") or site
+        if len(batch) >= BATCH_COMMIT_SIZE:
+            imp, dup, gids = _flush_batch(batch, platform_hint, assign_player_id, assign_side)
+            imported += imp
+            duplicates += dup
+            game_ids.extend(gids)
+            batch.clear()
 
-            cur = conn.execute(
-                '''
-                INSERT INTO games (
-                    pgn_hash, source, source_game_id, event, site, date_played,
-                    time_control, time_class, result, termination,
-                    white_name, black_name, white_elo, black_elo,
-                    white_player_id, black_player_id, eco, opening_name,
-                    pgn_text, total_plies, has_clock_data, book_plies
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ''',
-                (
-                    pgn_hash, source, source_game_id, event, site, date_played,
-                    tc, time_class, result, termination,
-                    white_name, black_name, white_elo, black_elo,
-                    white_pid, black_pid, eco, opening_name,
-                    single_pgn, ply, has_clock, book_plies,
-                ),
-            )
-            gid = cur.lastrowid
-            conn.executemany(
-                '''
-                INSERT INTO game_moves (
-                    game_id, ply, san, uci, fen_before, fen_after,
-                    clock_sec, time_spent_sec, is_book, opening_name
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ''',
-                [(gid, *r) for r in move_rows],
-            )
-            imported += 1
-            game_ids.append(gid)
+    if batch:
+        imp, dup, gids = _flush_batch(batch, platform_hint, assign_player_id, assign_side)
+        imported += imp
+        duplicates += dup
+        game_ids.extend(gids)
 
-    return {"imported": imported, "duplicates": duplicates, "errors": errors, "game_ids": game_ids}
+    return {
+        "imported": imported,
+        "duplicates": duplicates,
+        "skipped_variants": skipped_variants,
+        "errors": errors,
+        "game_ids": game_ids,
+    }
 
 
 def _archive_ym(url: str) -> Tuple[int, int]:
@@ -250,14 +312,7 @@ def _archive_ym(url: str) -> Tuple[int, int]:
 
 
 async def sync_chesscom_account(player_id: int, username: str, sync_mode: str = "incremental") -> Dict[str, Any]:
-    '''
-    sync_mode:
-      - 'incremental': fetch archives from the month of the latest stored game onward (or all-time if none stored yet)
-      - 'all_time': fetch every monthly archive
-      - 'recent_3m': last 3 monthly archives
-      - 'recent_12m': last 12 monthly archives
-    '''
-    headers = {"User-Agent": "LocalChessCoach/2.0 (Linux Mint local chess analyzer)"}
+    headers = {"User-Agent": "LocalChessCoach/4.0 (Linux Mint local chess analyzer)"}
     u = username.strip().lower()
     async with httpx.AsyncClient(timeout=30.0, headers=headers) as client:
         arch_resp = await client.get(f"https://api.chess.com/pub/player/{u}/games/archives")
@@ -273,8 +328,7 @@ async def sync_chesscom_account(player_id: int, username: str, sync_mode: str = 
         elif sync_mode == "all_time":
             target_archives = archives
         else:
-            # incremental
-            latest = get_latest_game_date(username, "chesscom")
+            latest = await asyncio.to_thread(get_latest_game_date, username, "chesscom")
             if latest:
                 y, m = int(latest[:4]), int(latest[5:7])
                 target_archives = [a for a in archives if _archive_ym(a) >= (y, m)]
@@ -294,21 +348,25 @@ async def sync_chesscom_account(player_id: int, username: str, sync_mode: str = 
             games = g_resp.json().get("games", [])
             pgns = [g["pgn"] for g in games if g.get("pgn") and g.get("rules", "chess") == "chess"]
             if pgns:
-                res = import_pgn_text(
+                res = await asyncio.to_thread(
+                    import_pgn_text,
                     "\n\n".join(pgns),
-                    source="chesscom",
-                    platform_hint="chesscom",
-                    assign_player_id=player_id,
-                    assign_side="auto",
+                    "chesscom",
+                    "chesscom",
+                    player_id,
+                    "auto",
                 )
                 total_imported += res["imported"]
                 total_dupes += res["duplicates"]
 
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'chesscom' AND lower(username) = lower(?)",
-            (datetime.now(timezone.utc).isoformat(), player_id, username),
-        )
+    def _touch_sync():
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'chesscom' AND lower(username) = lower(?)",
+                (datetime.now(timezone.utc).isoformat(), player_id, username),
+            )
+
+    await asyncio.to_thread(_touch_sync)
     return {
         "platform": "chesscom",
         "username": username,
@@ -323,7 +381,7 @@ async def sync_lichess_account(player_id: int, username: str, sync_mode: str = "
     settings = load_settings()
     headers = {
         "Accept": "application/x-chess-pgn",
-        "User-Agent": "LocalChessCoach/2.0",
+        "User-Agent": "LocalChessCoach/4.0",
     }
     token = (settings.get("api_keys", {}) or {}).get("lichess", "").strip()
     if token:
@@ -337,13 +395,12 @@ async def sync_lichess_account(player_id: int, username: str, sync_mode: str = "
     elif sync_mode == "recent_12m":
         params["max"] = 500
     elif sync_mode == "all_time":
-        pass  # No cap
+        pass
     else:
-        latest = get_latest_game_date(username, "lichess")
+        latest = await asyncio.to_thread(get_latest_game_date, username, "lichess")
         if latest:
             try:
                 dt = datetime.strptime(latest, "%Y.%m.%d").replace(tzinfo=timezone.utc)
-                # Subtract 1 day buffer so timezone edge games aren't missed
                 params["since"] = int((dt.timestamp() - 86400) * 1000)
                 effective_mode = f"incremental (since {latest})"
             except Exception:
@@ -355,23 +412,28 @@ async def sync_lichess_account(player_id: int, username: str, sync_mode: str = "
         resp = await client.get(f"https://lichess.org/api/games/user/{username.strip()}", params=params)
         if resp.status_code != 200:
             raise ValueError(f"Lichess API error ({resp.status_code}) for username '{username}'")
-        res = import_pgn_text(
+        res = await asyncio.to_thread(
+            import_pgn_text,
             resp.text,
-            source="lichess",
-            platform_hint="lichess",
-            assign_player_id=player_id,
-            assign_side="auto",
+            "lichess",
+            "lichess",
+            player_id,
+            "auto",
         )
 
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'lichess' AND lower(username) = lower(?)",
-            (datetime.now(timezone.utc).isoformat(), player_id, username),
-        )
+    def _touch_sync():
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE player_accounts SET last_synced_at = ? WHERE player_id = ? AND platform = 'lichess' AND lower(username) = lower(?)",
+                (datetime.now(timezone.utc).isoformat(), player_id, username),
+            )
+
+    await asyncio.to_thread(_touch_sync)
     return {
         "platform": "lichess",
         "username": username,
         "mode": effective_mode,
         "imported": res["imported"],
         "duplicates": res["duplicates"],
+        "skipped_variants": res["skipped_variants"],
     }

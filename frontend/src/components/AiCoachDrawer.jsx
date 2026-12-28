@@ -7,6 +7,7 @@ import { Send, Sparkles, Wrench, Loader2, X, Trash2, AlertTriangle } from "lucid
 export default function AiCoachDrawer({
   open,
   onClose,
+  contextKey = "default",
   title = "AI Chess Coach",
   subtitle = "",
   quickPrompts = [],
@@ -14,11 +15,24 @@ export default function AiCoachDrawer({
   selectedModel,
   onModelMeta,
 }) {
-  const [messages, setMessages] = useState([]);
+  const [historyByCtx, setHistoryByCtx] = useState({});
+  const messages = historyByCtx[contextKey] || [];
+  const setMessages = (updater) => {
+    setHistoryByCtx((prev) => {
+      const cur = prev[contextKey] || [];
+      const next = typeof updater === "function" ? updater(cur) : updater;
+      return { ...prev, [contextKey]: next };
+    });
+  };
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [openFallbackIdx, setOpenFallbackIdx] = useState(null);
+
+  useEffect(() => {
+    setError("");
+    setOpenFallbackIdx(null);
+  }, [contextKey]);
 
   useEffect(() => {
     if (!open) return;

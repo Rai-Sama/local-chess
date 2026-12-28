@@ -40,17 +40,21 @@ export default function OpeningExplorerPage({ onRegisterCoach, onOpenCoach }) {
   useEffect(() => {
     if (!autoEval) return;
     const myId = ++reqIdRef.current;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSfLoading(true);
       try {
-        const res = await api.analyzePosition(fen, 15, 3);
+        const res = await api.analyzePosition(fen, 15, 3, controller.signal);
         if (reqIdRef.current === myId) setSfEval(res);
       } catch {}
       finally {
         if (reqIdRef.current === myId) setSfLoading(false);
       }
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [fen, autoEval]);
 
   useEffect(() => {

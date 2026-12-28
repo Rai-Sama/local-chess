@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import threading
 from typing import Any, Dict, List, Optional
 import chess
 import chess.engine
@@ -11,6 +12,9 @@ from services.opening_service import opening_service
 
 def cp_to_win_pct(cp: Optional[int], mate_in: Optional[int]) -> float:
     if mate_in is not None:
+        if mate_in == 0:
+            # Checkmate already delivered on board; determine winner from cp sign
+            return 100.0 if (cp or 0) > 0 else 0.0
         return 100.0 if mate_in > 0 else 0.0
     if cp is None:
         return 50.0
@@ -50,6 +54,11 @@ def score_to_white_cp_and_mate(score: chess.engine.PovScore) -> tuple[Optional[i
 
 
 class StockfishService:
+    def __init__(self) -> None:
+        self._interactive_lock = threading.Lock()
+        self._interactive_engine: Optional[chess.engine.SimpleEngine] = None
+        self._interactive_cfg_sig: Optional[tuple] = None
+
     def open_engine(self, threads: Optional[int] = None, hash_mb: Optional[int] = None) -> chess.engine.SimpleEngine:
         settings = load_settings()
         path = settings.get("stockfish_path", "")
@@ -66,6 +75,35 @@ class StockfishService:
         except Exception:
             pass
         return engine
+
+    def close_interactive_engine(self) -> None:
+        with self._interactive_lock:
+            if self._interactive_engine is not None:
+                try:
+                    self._interactive_engine.quit()
+                except Exception:
+                    pass
+                self._interactive_engine = None
+                self._interactive_cfg_sig = None
+
+    def _get_interactive_engine(self) -> chess.engine.SimpleEngine:
+        settings = load_settings()
+        sig = (
+            settings.get("stockfish_path", ""),
+            int(settings.get("stockfish_threads", 2)),
+            int(settings.get("stockfish_hash_mb", 256)),
+        )
+        if self._interactive_engine is not None and self._interactive_cfg_sig != sig:
+            try:
+                self._interactive_engine.quit()
+            except Exception:
+                pass
+            self._interactive_engine = None
+
+        if self._interactive_engine is None:
+            self._interactive_engine = self.open_engine(threads=sig[1], hash_mb=sig[2])
+            self._interactive_cfg_sig = sig
+        return self._interactive_engine
 
     def test_engine(self) -> Dict[str, Any]:
         settings = load_settings()
@@ -88,11 +126,17 @@ class StockfishService:
         board = chess.Board(fen)
 
         if board.is_game_over():
+            eval_cp = 0
+            mate_in = None
+            if board.is_checkmate():
+                # Side to move is checkmated -> the opponent won
+                eval_cp = -10000 if board.turn == chess.WHITE else 10000
+                mate_in = 0
             return {
                 "fen": fen,
                 "depth": 0,
-                "eval_cp": 0,
-                "mate_in": None,
+                "eval_cp": eval_cp,
+                "mate_in": mate_in,
                 "best_move_uci": None,
                 "best_move_san": None,
                 "lines": [],
@@ -100,9 +144,22 @@ class StockfishService:
                 "outcome": str(board.outcome().termination.name) if board.outcome() else "GAME_OVER",
             }
 
-        engine = self.open_engine()
-        try:
-            infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
+        with self._interactive_lock:
+            for attempt in range(2):
+                try:
+                    engine = self._get_interactive_engine()
+                    infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
+                    break
+                except Exception:
+                    if self._interactive_engine is not None:
+                        try:
+                            self._interactive_engine.quit()
+                        except Exception:
+                            pass
+                        self._interactive_engine = None
+                    if attempt == 1:
+                        raise
+
             if not isinstance(infos, list):
                 infos = [infos]
             lines = []
@@ -139,8 +196,6 @@ class StockfishService:
                 "lines": lines,
                 "game_over": False,
             }
-        finally:
-            engine.quit()
 
     def analyze_game(
         self,
@@ -162,7 +217,7 @@ class StockfishService:
 
         if not moves:
             with get_db() as conn:
-                conn.execute("UPDATE games SET analyzed=1, analysis_depth=? WHERE id=?", (depth, game_id))
+                conn.execute("UPDATE games SET analyzed=-1, analysis_depth=0 WHERE id=?", (game_id,))
             return {"game_id": game_id, "depth": depth, "skipped": True}
 
         owns_engine = engine is None

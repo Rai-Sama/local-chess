@@ -105,10 +105,16 @@ export default function AnalyzePage({
       setOrientation(navTarget.forSide === "black" ? "black" : "white");
       setRightTab("moves");
     } else if (navTarget.type === "game" && navTarget.gameId) {
+      const targetId = String(navTarget.gameId);
       setStudyLine(null);
-      setGameId(String(navTarget.gameId));
       if (navTarget.color === "black" || navTarget.color === "white") {
         setOrientation(navTarget.color);
+      }
+      if (targetId === String(gameId) && navTarget.ply != null) {
+        // Same game already loaded: jump directly to the requested ply
+        setPlyIdx(Math.min(moves.length, Math.max(0, navTarget.ply)));
+      } else {
+        setGameId(targetId);
       }
     }
   }, [navTarget]);
@@ -157,20 +163,21 @@ export default function AnalyzePage({
     return () => { cancelled = true; };
   }, [currentFen]);
 
-  // Always-on Stockfish evaluation on every move (debounced + stale-request safe)
+  // Always-on Stockfish evaluation on every move (debounced + AbortController)
   useEffect(() => {
     if (!autoEval) return;
     const myId = ++reqIdRef.current;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSfLoading(true);
       setSfError("");
       try {
-        const res = await api.analyzePosition(currentFen, depth, 3);
+        const res = await api.analyzePosition(currentFen, depth, 3, controller.signal);
         if (reqIdRef.current === myId) {
           setSfLive(res);
         }
       } catch (err) {
-        if (reqIdRef.current === myId) {
+        if (err.name !== "AbortError" && reqIdRef.current === myId) {
           setSfError(err.message);
         }
       } finally {
@@ -179,7 +186,10 @@ export default function AnalyzePage({
         }
       }
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [currentFen, depth, autoEval]);
 
   // Register contextual AI Coach handler for the slide-over drawer

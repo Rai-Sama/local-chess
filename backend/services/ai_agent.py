@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any, Dict, List, Optional
 from services.llm_fleet import llm_fleet
@@ -6,7 +7,7 @@ from services.opening_service import opening_service
 from services.stockfish_service import stockfish_service
 
 COACH_SYSTEM_PROMPT = '''You are a sharp, encouraging FIDE-titled Chess Coach inside a local Linux chess analysis app.
-You are ALWAYS grounded in real tool outputs from Stockfish 19, a Hybrid Opening Book (ECO + Lichess Explorer), and a diagnostic ML player profiler.
+You are ALWAYS grounded in real tool outputs from Stockfish 19, a Hybrid Opening Book (ECO + Lichess Explorer), and a diagnostic player profiler.
 Rules:
 - Never hallucinate engine evaluations or statistics; cite the exact centipawn/mate scores, phase CPLs, White vs Black splits, and metrics provided in context.
 - Keep explanations concrete, practical, and easy to follow using standard algebraic notation (SAN).
@@ -38,7 +39,7 @@ async def explain_position_or_move(
         context_parts.append(f"Book Moves: {top_bm}")
 
     try:
-        sf = stockfish_service.analyze_position(fen, depth=15, multipv=3)
+        sf = await asyncio.to_thread(stockfish_service.analyze_position, fen, 15, 3)
         tools_used.append("analyze_position_stockfish")
         lines_txt = []
         for ln in sf.get("lines", []):
@@ -77,11 +78,12 @@ async def coach_player_insights(
     model_id: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
-    insights = compute_player_insights(
+    insights = await asyncio.to_thread(
+        compute_player_insights,
         player_id,
-        time_class=time_class,
-        include_unknown=include_unknown,
-        date_range=date_range,
+        time_class,
+        include_unknown,
+        date_range,
     )
     compact = {
         "player": insights.get("player", {}).get("display_name"),
@@ -128,7 +130,7 @@ async def opening_tutor_chat(
     tools_used = ["get_opening_info"]
     sf_summary = ""
     try:
-        sf = stockfish_service.analyze_position(fen, depth=14, multipv=2)
+        sf = await asyncio.to_thread(stockfish_service.analyze_position, fen, 14, 2)
         tools_used.append("analyze_position_stockfish")
         if sf.get("lines"):
             top = sf["lines"][0]

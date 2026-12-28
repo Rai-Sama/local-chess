@@ -26,26 +26,41 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
   const [filterPlayerId, setFilterPlayerId] = useState("");
   const [filterAnalyzed, setFilterAnalyzed] = useState("");
   const [searchQ, setSearchQ] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  async function refresh() {
-    const [p, gRes] = await Promise.all([
-      api.listPlayers(),
-      api.listGames({
-        player_id: filterPlayerId || undefined,
-        analyzed: filterAnalyzed !== "" ? Number(filterAnalyzed) : undefined,
-        search: searchQ.trim() || undefined,
-        limit: PAGE_SIZE,
-        offset: page * PAGE_SIZE,
-      }),
-    ]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQ.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQ]);
+
+  async function refreshPlayers() {
+    const p = await api.listPlayers();
     setPlayers(p);
+  }
+
+  async function refreshGames() {
+    const gRes = await api.listGames({
+      player_id: filterPlayerId || undefined,
+      analyzed: filterAnalyzed !== "" ? Number(filterAnalyzed) : undefined,
+      search: debouncedSearch || undefined,
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+    });
     setGames(gRes.items || []);
     setTotalGames(gRes.total || 0);
   }
 
+  async function refresh() {
+    await Promise.all([refreshPlayers(), refreshGames()]);
+  }
+
   useEffect(() => {
-    refresh().catch(() => {});
-  }, [filterPlayerId, filterAnalyzed, searchQ, page]);
+    refreshPlayers().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshGames().catch(() => {});
+  }, [filterPlayerId, filterAnalyzed, debouncedSearch, page]);
 
   async function handleCreatePlayer(e) {
     e.preventDefault();
@@ -117,7 +132,7 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
   }
 
   async function startQueue(pid = null) {
-    await api.queueStart(pid ? Number(pid) : null, 12);
+    await api.queueStart(pid ? Number(pid) : null, null);
     if (onRefreshQueue) onRefreshQueue();
   }
 
@@ -264,7 +279,7 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
                           Sync
                         </button>
                         <button
-                          onClick={() => api.deletePlayer(p.id).then(refresh)}
+                          onClick={() => { if (window.confirm(`Delete player "${p.display_name}" and unlink their accounts?`)) api.deletePlayer(p.id).then(refresh); }}
                           className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-red-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -389,6 +404,7 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
               <option value="">All Statuses</option>
               <option value="1">Analyzed Only</option>
               <option value="0">Unanalyzed Only</option>
+              <option value="-1">Failed / Skipped Only</option>
             </select>
             <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5">
               <Search className="h-3.5 w-3.5 text-slate-400" />
@@ -446,8 +462,10 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
                   <td className="py-2 pr-3 text-sky-300">{g.eco} {g.opening_name}</td>
                   <td className="py-2 pr-3 text-slate-400">{g.time_class}</td>
                   <td className="py-2 pr-3">
-                    {g.analyzed ? (
+                    {g.analyzed === 1 ? (
                       <span className="text-emerald-400">{g.white_accuracy ?? "-"}% / {g.black_accuracy ?? "-"}%</span>
+                    ) : g.analyzed === -1 ? (
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">Skipped / Variant</span>
                     ) : (
                       <span className="text-slate-500">Queued / Unanalyzed</span>
                     )}
@@ -460,7 +478,7 @@ export default function PlayersImportPage({ onOpenGame, queueStatus, onRefreshQu
                       Open
                     </button>
                     <button
-                      onClick={() => api.deleteGame(g.id).then(refresh)}
+                      onClick={() => { if (window.confirm(`Delete game #${g.id} (${g.white_name} vs ${g.black_name}) permanently?`)) api.deleteGame(g.id).then(refresh); }}
                       className="rounded p-1 text-slate-500 hover:text-red-400"
                     >
                       <Trash2 className="h-3.5 w-3.5 inline" />

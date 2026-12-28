@@ -47,11 +47,26 @@ def analyze_game(game_id: int, depth: Optional[int] = 16):
 @router.post("/batch")
 def batch_analyze(body: BatchAnalyzeRequest):
     results = []
-    for gid in body.game_ids[:20]:
-        try:
-            results.append(stockfish_service.analyze_game(gid, depth=body.depth, multipv=1))
-        except Exception as exc:
-            results.append({"game_id": gid, "error": str(exc)})
+    engine = None
+    try:
+        engine = stockfish_service.open_engine()
+        for gid in body.game_ids[:20]:
+            try:
+                results.append(stockfish_service.analyze_game(gid, depth=body.depth, engine=engine, multipv=1))
+            except Exception as exc:
+                results.append({"game_id": gid, "error": str(exc)})
+                # Recycle engine if it crashed on this game
+                try:
+                    engine.quit()
+                except Exception:
+                    pass
+                engine = stockfish_service.open_engine()
+    finally:
+        if engine is not None:
+            try:
+                engine.quit()
+            except Exception:
+                pass
     return {"analyzed": len(results), "results": results}
 
 
