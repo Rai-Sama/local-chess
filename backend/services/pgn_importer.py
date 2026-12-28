@@ -3,10 +3,12 @@ import io
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
 import chess.pgn
 import httpx
 from config import load_settings
 from database import get_db
+
 from services.opening_service import opening_service
 
 CLK_RE = re.compile(r"\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]")
@@ -114,6 +116,9 @@ def import_pgn_text(
                 break
 
             headers = game.headers
+            variant = headers.get("Variant", "Standard").strip()
+            if variant and variant.lower() != "standard":
+                continue
             white_name = headers.get("White", "Unknown")
             black_name = headers.get("Black", "Unknown")
             date_played = headers.get("UTCDate") or headers.get("Date", "")
