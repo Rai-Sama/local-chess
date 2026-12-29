@@ -136,3 +136,67 @@ def test_llm_fleet_null_content_raises_clean_error():
     with pytest.raises(LLMFleetError):
         LLMFleet._extract_openai_content({"choices": [{"message": {"content": None}}]})
     assert LLMFleet._extract_openai_content({"choices": [{"message": {"content": "  Nf3 is strong  "}}]}) == "Nf3 is strong"
+
+
+def test_v5_per_account_ratings_and_blunder_drills(temp_db):
+    with database.get_db() as conn:
+        pid = conn.execute("INSERT INTO players (display_name) VALUES (?)", ("Anshuman",)).lastrowid
+        conn.execute("INSERT INTO player_accounts (player_id, platform, username) VALUES (?, ?, ?)", (pid, "chesscom", "AnshuCC"))
+        conn.execute("INSERT INTO player_accounts (player_id, platform, username) VALUES (?, ?, ?)", (pid, "lichess", "AnshuLi"))
+
+    pgn_cc = '''
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.12.10"]
+[White "AnshuCC"]
+[Black "Opp1"]
+[Result "0-1"]
+[WhiteElo "1250"]
+[BlackElo "1260"]
+[TimeControl "180+0"]
+
+1. e4 {[%clk 0:02:59]} 1... e5 {[%clk 0:02:58]} 2. Qh5 {[%clk 0:00:20]} 2... Nc6 {[%clk 0:02:55]} 0-1
+'''
+    pgn_li = '''
+[Event "Rated Blitz"]
+[Site "Lichess"]
+[Date "2026.12.11"]
+[White "Opp2"]
+[Black "AnshuLi"]
+[Result "0-1"]
+[WhiteElo "1620"]
+[BlackElo "1640"]
+[TimeControl "180+2"]
+
+1. d4 {[%clk 0:03:00]} 1... d5 {[%clk 0:02:59]} 0-1
+'''
+    r1 = import_pgn_text(pgn_cc, source="chesscom")
+    r2 = import_pgn_text(pgn_li, source="lichess")
+    g_cc = r1["game_ids"][0]
+    g_li = r2["game_ids"][0]
+
+    # Simulate Stockfish analysis marking ply 3 (2. Qh5 with 20s left) as a blunder
+    with database.get_db() as conn:
+        conn.execute("UPDATE games SET analyzed = 1, white_accuracy = 55.0, blunders_white = 1 WHERE id = ?", (g_cc,))
+        conn.execute(
+            "UPDATE game_moves SET classification = 'blunder', cp_loss = 320, best_move_uci = 'g1f3', best_move_san = 'Nf3' WHERE game_id = ? AND ply = 3",
+            (g_cc,),
+        )
+        conn.execute("UPDATE games SET analyzed = 1, black_accuracy = 92.0, blunders_black = 0 WHERE id = ?", (g_li,))
+
+    ins = compute_player_insights(pid)
+    # Two separate rating accounts (Chess.com ~1250 vs Lichess ~1640)
+    assert len(ins["rating_accounts"]) == 2
+    assert "chesscom:anshucc" in ins["rating_series_by_account"]
+    assert "lichess:anshuli" in ins["rating_series_by_account"]
+
+    # Account filter isolates just Lichess
+    ins_li = compute_player_insights(pid, account_filter="lichess:anshuli")
+    assert ins_li["total_games"] == 1
+    assert len(ins_li["rating_accounts"]) == 1
+
+    # Blunder breakdown classifies <30s clock blunder as time_scramble & generates a blunder puzzle
+    ts_bucket = next(b for b in ins["blunder_breakdown"] if b["key"] == "time_scramble")
+    assert ts_bucket["count"] == 1
+    assert len(ins["blunder_puzzles"]) == 1
+    assert ins["blunder_puzzles"][0]["best_move_san"] == "Nf3"

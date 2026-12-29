@@ -4,18 +4,39 @@ import { Chessboard } from "react-chessboard";
 import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   RotateCw, Play, Cpu, BookOpen, ListOrdered, Loader2, Sparkles, X,
+  GitBranch, Undo2, CornerUpLeft,
 } from "lucide-react";
 import { api } from "../api";
 import EvalBar from "../components/EvalBar";
 
 const CLS_BADGE = {
-  book: "bg-sky-500/20 text-sky-300",
+  book: "bg-amber-700/30 text-amber-300 border border-amber-600/40",
   best: "bg-emerald-500/20 text-emerald-300",
   excellent: "bg-teal-500/20 text-teal-300",
-  good: "bg-slate-700 text-slate-200",
+  good: "bg-lime-500/20 text-lime-300",
   inaccuracy: "bg-amber-500/20 text-amber-300",
   mistake: "bg-orange-500/20 text-orange-300",
   blunder: "bg-red-500/25 text-red-300",
+};
+
+const CLS_MOVE_TEXT = {
+  book: "text-amber-300 font-medium",
+  best: "text-emerald-400 font-bold",
+  excellent: "text-teal-300 font-semibold",
+  good: "text-lime-300",
+  inaccuracy: "text-amber-300 font-semibold",
+  mistake: "text-orange-400 font-bold",
+  blunder: "text-red-400 font-extrabold",
+};
+
+const BOARD_BADGE_META = {
+  best: { symbol: "★", bg: "#10b981", fg: "#ffffff", label: "Best Move" },
+  excellent: { symbol: "✓", bg: "#14b8a6", fg: "#ffffff", label: "Excellent" },
+  good: { symbol: "✓", bg: "#84cc16", fg: "#0f172a", label: "Good" },
+  book: { symbol: "📖", bg: "#b45309", fg: "#ffffff", label: "Book Move" },
+  inaccuracy: { symbol: "?!", bg: "#eab308", fg: "#0f172a", label: "Inaccuracy" },
+  mistake: { symbol: "?", bg: "#f97316", fg: "#ffffff", label: "Mistake" },
+  blunder: { symbol: "??", bg: "#ef4444", fg: "#ffffff", label: "Blunder" },
 };
 
 const ENGINE_ARROW_COLORS = [
@@ -27,6 +48,16 @@ const ENGINE_ARROW_COLORS = [
 function uciToArrow(uci, color) {
   if (!uci || uci.length < 4) return null;
   return [uci.slice(0, 2), uci.slice(2, 4), color];
+}
+
+function squareToPercentCoords(square, orientation) {
+  if (!square || square.length < 2) return null;
+  const fileIdx = square.charCodeAt(0) - 97; // a=0..h=7
+  const rankIdx = parseInt(square[1], 10) - 1; // 1=0..8=7
+  if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) return null;
+  const col = orientation === "white" ? fileIdx : 7 - fileIdx;
+  const row = orientation === "white" ? 7 - rankIdx : rankIdx;
+  return { leftPct: (col + 1) * 12.5, topPct: row * 12.5 };
 }
 
 function buildMovesFromSanString(movesStr) {
@@ -67,11 +98,16 @@ export default function AnalyzePage({
   const [moves, setMoves] = useState([]);
   const [plyIdx, setPlyIdx] = useState(0);
   const [orientation, setOrientation] = useState("white");
-  const [rightTab, setRightTab] = useState("moves"); // moves | engine | book
+  const [rightTab, setRightTab] = useState("moves");
 
-  // Always-on Stockfish eval by default
+  // Interactive "What-If" Variation state
+  const [variationMoves, setVariationMoves] = useState([]);
+  const [selectedSquare, setSelectedSquare] = useState(null);
+
+  // Always-on Stockfish eval + Board badges toggle
   const [autoEval, setAutoEval] = useState(true);
   const [showBookArrows, setShowBookArrows] = useState(true);
+  const [showBadges, setShowBadges] = useState(true);
   const [depth, setDepth] = useState(15);
   const [sfLive, setSfLive] = useState(null);
   const [sfLoading, setSfLoading] = useState(false);
@@ -80,8 +116,8 @@ export default function AnalyzePage({
   const [bookData, setBookData] = useState(null);
 
   const reqIdRef = useRef(0);
+  const inVariation = variationMoves.length > 0;
 
-  // Load recent games for dropdown
   useEffect(() => {
     api.listGames({ limit: 100 }).then((res) => {
       const list = res.items || [];
@@ -92,9 +128,10 @@ export default function AnalyzePage({
     }).catch(() => {});
   }, []);
 
-  // Respond to incoming clickable routing (either a stored game + exact ply, or an opening study line)
   useEffect(() => {
     if (!navTarget) return;
+    setVariationMoves([]);
+    setSelectedSquare(null);
     if (navTarget.type === "study") {
       setStudyLine(navTarget);
       setGameId("");
@@ -111,7 +148,6 @@ export default function AnalyzePage({
         setOrientation(navTarget.color);
       }
       if (targetId === String(gameId) && navTarget.ply != null) {
-        // Same game already loaded: jump directly to the requested ply
         setPlyIdx(Math.min(moves.length, Math.max(0, navTarget.ply)));
       } else {
         setGameId(targetId);
@@ -119,9 +155,10 @@ export default function AnalyzePage({
     }
   }, [navTarget]);
 
-  // Fetch stored game when gameId changes
   useEffect(() => {
     if (!gameId || studyLine) return;
+    setVariationMoves([]);
+    setSelectedSquare(null);
     api.getGame(gameId).then((res) => {
       setGameData(res.game);
       const mvList = res.moves || [];
@@ -134,27 +171,101 @@ export default function AnalyzePage({
     }).catch(() => {});
   }, [gameId, studyLine]);
 
-  const currentFen = useMemo(() => {
+  const gameFen = useMemo(() => {
     if (plyIdx === 0 || !moves[plyIdx - 1]) return new Chess().fen();
     return moves[plyIdx - 1].fen_after;
   }, [moves, plyIdx]);
 
-  const currentMove = plyIdx > 0 ? moves[plyIdx - 1] : null;
+  const currentFen = inVariation
+    ? variationMoves[variationMoves.length - 1].fen_after
+    : gameFen;
 
-  // Keyboard navigation
+  const currentMove = inVariation
+    ? variationMoves[variationMoves.length - 1]
+    : (plyIdx > 0 ? moves[plyIdx - 1] : null);
+
+  function jumpToGamePly(nextPly) {
+    setVariationMoves([]);
+    setSelectedSquare(null);
+    setPlyIdx(Math.min(moves.length, Math.max(0, nextPly)));
+  }
+
+  function tryBoardMove(fromSq, toSq) {
+    const chess = new Chess(currentFen);
+    let mv = null;
+    try {
+      mv = chess.move({ from: fromSq, to: toSq, promotion: "q" });
+    } catch {
+      return false;
+    }
+    if (!mv) return false;
+    const uci = mv.from + mv.to + (mv.promotion || "");
+
+    // If not in a variation and the move matches the actual next game move, step forward cleanly
+    if (!inVariation && moves[plyIdx] && moves[plyIdx].uci === uci) {
+      setSelectedSquare(null);
+      setPlyIdx(plyIdx + 1);
+      return true;
+    }
+
+    // Enter or continue What-If Variation mode
+    setSelectedSquare(null);
+    setVariationMoves((prev) => [
+      ...prev,
+      {
+        san: mv.san,
+        uci,
+        fen_before: currentFen,
+        fen_after: chess.fen(),
+        classification: "",
+      },
+    ]);
+    return true;
+  }
+
+  function onPieceDrop(sourceSquare, targetSquare) {
+    return tryBoardMove(sourceSquare, targetSquare);
+  }
+
+  function onSquareClick(square) {
+    if (selectedSquare) {
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        return;
+      }
+      if (tryBoardMove(selectedSquare, square)) return;
+    }
+    // Check if clicked square has a piece of the side to move
+    const chess = new Chess(currentFen);
+    const piece = chess.get(square);
+    if (piece && piece.color === chess.turn()) {
+      setSelectedSquare(square);
+    } else {
+      setSelectedSquare(null);
+    }
+  }
+
+  // Keyboard navigation (handles variation undo + main game stepping)
   useEffect(() => {
     const onKey = (e) => {
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
-      if (e.key === "ArrowLeft") setPlyIdx((p) => Math.max(0, p - 1));
-      if (e.key === "ArrowRight") setPlyIdx((p) => Math.min(moves.length, p + 1));
-      if (e.key === "Home") setPlyIdx(0);
-      if (e.key === "End") setPlyIdx(moves.length);
+      if (e.key === "ArrowLeft") {
+        if (variationMoves.length > 0) {
+          setVariationMoves((prev) => prev.slice(0, -1));
+        } else {
+          setPlyIdx((p) => Math.max(0, p - 1));
+        }
+      }
+      if (e.key === "ArrowRight" && variationMoves.length === 0) {
+        setPlyIdx((p) => Math.min(moves.length, p + 1));
+      }
+      if (e.key === "Home") jumpToGamePly(0);
+      if (e.key === "End") jumpToGamePly(moves.length);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [moves.length]);
+  }, [moves.length, variationMoves.length]);
 
-  // Auto-fetch Hybrid Opening Book on every FEN change
   useEffect(() => {
     let cancelled = false;
     api.exploreOpening(currentFen, "lichess").then((d) => {
@@ -173,17 +284,13 @@ export default function AnalyzePage({
       setSfError("");
       try {
         const res = await api.analyzePosition(currentFen, depth, 3, controller.signal);
-        if (reqIdRef.current === myId) {
-          setSfLive(res);
-        }
+        if (reqIdRef.current === myId) setSfLive(res);
       } catch (err) {
         if (err.name !== "AbortError" && reqIdRef.current === myId) {
           setSfError(err.message);
         }
       } finally {
-        if (reqIdRef.current === myId) {
-          setSfLoading(false);
-        }
+        if (reqIdRef.current === myId) setSfLoading(false);
       }
     }, 180);
     return () => {
@@ -192,21 +299,23 @@ export default function AnalyzePage({
     };
   }, [currentFen, depth, autoEval]);
 
-  // Register contextual AI Coach handler for the slide-over drawer
   useEffect(() => {
     if (!onRegisterCoach) return;
-    const label = studyLine
+    const varSuffix = inVariation ? ` · What-If (${variationMoves.map((m) => m.san).join(" ")})` : "";
+    const label = (studyLine
       ? `Study Line: ${studyLine.eco || ""} ${studyLine.title}`
       : gameData
         ? `${gameData.white_name} vs ${gameData.black_name} (Ply ${plyIdx})`
-        : `Position (Ply ${plyIdx})`;
+        : `Position (Ply ${plyIdx})`) + varSuffix;
     onRegisterCoach({
       title: "AI Position & Move Coach",
       subtitle: label,
       quickPrompts: [
-        currentMove
-          ? `Explain ${currentMove.san} here vs Stockfish's top 3 moves`
-          : "Explain the key plans and best candidate moves here",
+        inVariation
+          ? `Evaluate my What-If move ${currentMove?.san} compared to Stockfish's best line`
+          : currentMove
+            ? `Explain ${currentMove.san} here vs Stockfish's top 3 moves`
+            : "Explain the key plans and best candidate moves here",
         "What are the main tactical threats for both sides?",
         "Compare the book continuations and long-term pawn structure",
       ],
@@ -219,7 +328,7 @@ export default function AnalyzePage({
           history,
         }),
     });
-  }, [currentFen, currentMove, gameData, studyLine, plyIdx]);
+  }, [currentFen, currentMove, gameData, studyLine, plyIdx, inVariation, variationMoves]);
 
   async function runFullGameAnalysis() {
     if (!gameId) return;
@@ -237,7 +346,7 @@ export default function AnalyzePage({
     }
   }
 
-  // Top 3 Stockfish arrows + optional top book arrow
+  // Top 3 Stockfish arrows + optional book arrow
   const arrows = useMemo(() => {
     const arr = [];
     const seen = new Set();
@@ -249,7 +358,7 @@ export default function AnalyzePage({
           if (a) arr.push(a);
         }
       });
-    } else if (currentMove?.best_move_uci) {
+    } else if (!inVariation && currentMove?.best_move_uci) {
       seen.add(currentMove.best_move_uci);
       const a = uciToArrow(currentMove.best_move_uci, ENGINE_ARROW_COLORS[0]);
       if (a) arr.push(a);
@@ -263,14 +372,54 @@ export default function AnalyzePage({
       }
     }
     return arr;
-  }, [sfLive, currentFen, currentMove, bookData, showBookArrows]);
+  }, [sfLive, currentFen, currentMove, bookData, showBookArrows, inVariation]);
 
-  const evalCp = sfLive?.fen === currentFen ? sfLive.eval_cp : (currentMove?.eval_cp ?? 0);
-  const mateIn = sfLive?.fen === currentFen ? sfLive.mate_in : (currentMove?.mate_in ?? null);
+  // Square highlights: last move (from/to) + click-to-move legal targets
+  const customSquareStyles = useMemo(() => {
+    const styles = {};
+    if (currentMove?.uci && currentMove.uci.length >= 4) {
+      const fromSq = currentMove.uci.slice(0, 2);
+      const toSq = currentMove.uci.slice(2, 4);
+      const meta = !inVariation ? BOARD_BADGE_META[currentMove.classification] : null;
+      const hiColor = meta && ["blunder", "mistake", "inaccuracy"].includes(currentMove.classification)
+        ? `${meta.bg}40`
+        : "rgba(250, 204, 21, 0.28)";
+      styles[fromSq] = { backgroundColor: hiColor };
+      styles[toSq] = { backgroundColor: hiColor };
+    }
+    if (selectedSquare) {
+      styles[selectedSquare] = { backgroundColor: "rgba(16, 185, 129, 0.45)" };
+      try {
+        const chess = new Chess(currentFen);
+        const legals = chess.moves({ square: selectedSquare, verbose: true });
+        for (const m of legals) {
+          styles[m.to] = {
+            ...styles[m.to],
+            background: "radial-gradient(circle, rgba(16,185,129,0.55) 22%, transparent 25%)",
+          };
+        }
+      } catch {}
+    }
+    return styles;
+  }, [currentMove, selectedSquare, currentFen, inVariation]);
+
+  // Animated Chess.com-style badge anchored to destination square
+  const boardBadge = useMemo(() => {
+    if (!showBadges || inVariation || !currentMove?.classification || !currentMove?.uci) return null;
+    const meta = BOARD_BADGE_META[currentMove.classification];
+    if (!meta) return null;
+    const toSq = currentMove.uci.slice(2, 4);
+    const coords = squareToPercentCoords(toSq, orientation);
+    if (!coords) return null;
+    return { ...meta, ...coords, key: `${currentMove.id || plyIdx}-${currentMove.classification}-${orientation}` };
+  }, [showBadges, inVariation, currentMove, orientation, plyIdx]);
+
+  const evalCp = sfLive?.fen === currentFen ? sfLive.eval_cp : (!inVariation ? (currentMove?.eval_cp ?? 0) : 0);
+  const mateIn = sfLive?.fen === currentFen ? sfLive.mate_in : (!inVariation ? (currentMove?.mate_in ?? null) : null);
 
   return (
     <div className="mx-auto max-w-[1520px] space-y-4 p-4">
-      {/* Top Bar: Game Selector OR Study Line Banner */}
+      {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5">
         {studyLine ? (
           <div className="flex flex-wrap items-center gap-2.5">
@@ -283,6 +432,7 @@ export default function AnalyzePage({
             <button
               onClick={() => {
                 setStudyLine(null);
+                setVariationMoves([]);
                 if (onClearStudyLine) onClearStudyLine();
                 if (games.length > 0) setGameId(String(games[0].id));
               }}
@@ -318,12 +468,7 @@ export default function AnalyzePage({
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-            <input
-              type="checkbox"
-              checked={autoEval}
-              onChange={(e) => setAutoEval(e.target.checked)}
-              className="accent-emerald-500"
-            />
+            <input type="checkbox" checked={autoEval} onChange={(e) => setAutoEval(e.target.checked)} className="accent-emerald-500" />
             <span>Live Stockfish</span>
           </label>
           <select
@@ -342,42 +487,106 @@ export default function AnalyzePage({
         </div>
       </div>
 
-      {/* Main Spacious 2-Column Workspace */}
+      {/* What-If Variation Banner */}
+      {inVariation && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-950/35 px-4 py-2 text-xs text-amber-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <GitBranch className="h-4 w-4 shrink-0 text-amber-400" />
+            <span className="font-semibold text-amber-300">What-If Variation (from Ply {plyIdx}):</span>
+            <span className="truncate font-mono text-amber-100">
+              {variationMoves.map((m) => m.san).join(" ")}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setVariationMoves((prev) => prev.slice(0, -1))}
+              className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-200 hover:bg-slate-800"
+            >
+              <Undo2 className="h-3.5 w-3.5" /> Undo Move
+            </button>
+            <button
+              onClick={() => { setVariationMoves([]); setSelectedSquare(null); }}
+              className="flex items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+            >
+              <CornerUpLeft className="h-3.5 w-3.5" /> Return to Game
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
-        {/* Left: Large Board + Eval Bar + Controls */}
+        {/* Left: Interactive Board + Eval Bar + Animated Badge Overlay */}
         <div className="lg:col-span-6 space-y-3">
           <div className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
             <div className="h-[520px]">
               <EvalBar evalCp={evalCp} mateIn={mateIn} orientation={orientation} />
             </div>
-            <div className="flex-1 max-w-[520px]">
+            <div className="relative flex-1 max-w-[520px]">
               <Chessboard
                 position={currentFen}
                 boardOrientation={orientation}
                 customArrows={arrows}
-                arePiecesDraggable={false}
+                customSquareStyles={customSquareStyles}
+                arePiecesDraggable={true}
+                onPieceDrop={onPieceDrop}
+                onSquareClick={onSquareClick}
                 customDarkSquareStyle={{ backgroundColor: "#334155" }}
                 customLightSquareStyle={{ backgroundColor: "#cbd5e1" }}
               />
+              {boardBadge && (
+                <div
+                  key={boardBadge.key}
+                  title={boardBadge.label}
+                  className="pointer-events-none absolute z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/3 items-center justify-center rounded-full border-2 border-slate-950 text-xs font-extrabold shadow-lg animate-badge-pop"
+                  style={{
+                    left: `${boardBadge.leftPct}%`,
+                    top: `${boardBadge.topPct}%`,
+                    backgroundColor: boardBadge.bg,
+                    color: boardBadge.fg,
+                  }}
+                >
+                  {boardBadge.symbol}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5">
             <div className="flex items-center gap-1">
-              <button onClick={() => setPlyIdx(0)} className="rounded-lg p-1.5 hover:bg-slate-800" title="Start"><ChevronsLeft className="h-4 w-4" /></button>
-              <button onClick={() => setPlyIdx((p) => Math.max(0, p - 1))} className="rounded-lg p-1.5 hover:bg-slate-800" title="Prev (Left Arrow)"><ChevronLeft className="h-4 w-4" /></button>
-              <span className="px-3 text-xs font-medium text-slate-200">Ply {plyIdx} / {moves.length}</span>
-              <button onClick={() => setPlyIdx((p) => Math.min(moves.length, p + 1))} className="rounded-lg p-1.5 hover:bg-slate-800" title="Next (Right Arrow)"><ChevronRight className="h-4 w-4" /></button>
-              <button onClick={() => setPlyIdx(moves.length)} className="rounded-lg p-1.5 hover:bg-slate-800" title="End"><ChevronsRight className="h-4 w-4" /></button>
+              <button onClick={() => jumpToGamePly(0)} className="rounded-lg p-1.5 hover:bg-slate-800" title="Start"><ChevronsLeft className="h-4 w-4" /></button>
+              <button
+                onClick={() => (inVariation ? setVariationMoves((p) => p.slice(0, -1)) : jumpToGamePly(plyIdx - 1))}
+                className="rounded-lg p-1.5 hover:bg-slate-800"
+                title="Prev (Left Arrow)"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="px-3 text-xs font-medium text-slate-200">
+                {inVariation ? `Var +${variationMoves.length}` : `Ply ${plyIdx} / ${moves.length}`}
+              </span>
+              <button
+                onClick={() => jumpToGamePly(plyIdx + 1)}
+                disabled={inVariation}
+                className="rounded-lg p-1.5 hover:bg-slate-800 disabled:opacity-40"
+                title="Next (Right Arrow)"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button onClick={() => jumpToGamePly(moves.length)} className="rounded-lg p-1.5 hover:bg-slate-800" title="End"><ChevronsRight className="h-4 w-4" /></button>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <span className="text-emerald-400 font-medium">● #1 Best</span>
+              <span className="text-emerald-400 font-medium">● #1</span>
               <span className="text-teal-300">● #2</span>
               <span className="text-amber-300">● #3</span>
               <label className="flex items-center gap-1 cursor-pointer text-sky-300">
                 <input type="checkbox" checked={showBookArrows} onChange={(e) => setShowBookArrows(e.target.checked)} />
                 Book
+              </label>
+              <label className="flex items-center gap-1 cursor-pointer text-slate-200">
+                <input type="checkbox" checked={showBadges} onChange={(e) => setShowBadges(e.target.checked)} />
+                Badges
               </label>
               <button
                 onClick={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
@@ -386,6 +595,10 @@ export default function AnalyzePage({
                 <RotateCw className="h-3.5 w-3.5" /> Flip
               </button>
             </div>
+          </div>
+
+          <div className="text-[11px] text-slate-400 px-1">
+            Tip: Drag or click any piece on the board to try a <strong>What-If</strong> move and see live Stockfish analysis.
           </div>
 
           {gameData && (
@@ -412,9 +625,8 @@ export default function AnalyzePage({
           )}
         </div>
 
-        {/* Right: Clean Single-Column Tabbed Panel (Engine Summary Always Visible + Tabs) */}
+        {/* Right: Stockfish Top-3 + Color-Coded Move List / Opening Book */}
         <div className="lg:col-span-6 space-y-3">
-          {/* Compact Always-Visible Stockfish Top-3 Strip */}
           <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
@@ -432,11 +644,7 @@ export default function AnalyzePage({
               <div className="space-y-1.5">
                 {sfLive.lines.map((ln, idx) => (
                   <div key={ln.multipv} className="flex items-center gap-2.5 rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs">
-                    <span
-                      className={`w-14 shrink-0 font-bold ${
-                        idx === 0 ? "text-emerald-400" : idx === 1 ? "text-teal-300" : "text-amber-300"
-                      }`}
-                    >
+                    <span className={`w-14 shrink-0 font-bold ${idx === 0 ? "text-emerald-400" : idx === 1 ? "text-teal-300" : "text-amber-300"}`}>
                       {ln.mate_in != null ? `M${ln.mate_in}` : `${ln.eval_cp >= 0 ? "+" : ""}${(ln.eval_cp / 100).toFixed(2)}`}
                     </span>
                     <span className="text-slate-200 truncate">{ln.pv_san.join(" ")}</span>
@@ -450,7 +658,6 @@ export default function AnalyzePage({
             )}
           </div>
 
-          {/* Clean Tab Switcher for Moves vs Opening Book */}
           <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
             <div className="flex border-b border-slate-800 bg-slate-950/60">
               <button
@@ -481,13 +688,15 @@ export default function AnalyzePage({
                   <p className="p-4 text-xs text-slate-500">Select a game or click an opening from Insights to load moves.</p>
                 )}
                 {moves.map((m, i) => {
-                  const active = plyIdx === i + 1;
+                  const active = !inVariation && plyIdx === i + 1;
                   const moveNum = Math.floor(i / 2) + 1;
                   const isWhite = i % 2 === 0;
+                  const sanColor = CLS_MOVE_TEXT[m.classification] || "text-white font-semibold";
+                  const symbol = BOARD_BADGE_META[m.classification]?.symbol;
                   return (
                     <button
                       key={m.id}
-                      onClick={() => setPlyIdx(i + 1)}
+                      onClick={() => jumpToGamePly(i + 1)}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs transition ${
                         active
                           ? "bg-emerald-600/30 border border-emerald-500/60 text-white"
@@ -496,8 +705,10 @@ export default function AnalyzePage({
                     >
                       <div className="flex items-center gap-3 font-mono">
                         <span className="w-10 text-slate-500">{isWhite ? `${moveNum}.` : `${moveNum}...`}</span>
-                        <strong className="text-sm text-white">{m.san}</strong>
-                        {m.best_move_san && m.classification && ["blunder", "mistake"].includes(m.classification) && (
+                        <span className={`text-sm ${sanColor}`}>
+                          {m.san}{symbol && ["blunder", "mistake", "inaccuracy"].includes(m.classification) ? symbol : ""}
+                        </span>
+                        {m.best_move_san && ["blunder", "mistake"].includes(m.classification) && (
                           <span className="text-[11px] text-emerald-400">best: {m.best_move_san}</span>
                         )}
                       </div>

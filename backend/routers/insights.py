@@ -10,6 +10,7 @@ def get_insights(
     time_class: str = "all",
     include_unknown: bool = False,
     date_range: str = "all",
+    account: str = "all",
 ):
     try:
         return compute_player_insights(
@@ -17,6 +18,7 @@ def get_insights(
             time_class=time_class,
             include_unknown=include_unknown,
             date_range=date_range,
+            account_filter=account,
         )
     except ValueError as exc:
         raise HTTPException(404, str(exc))

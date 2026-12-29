@@ -73,11 +73,12 @@ export const api = {
     req(`/api/openings/explore?fen=${encodeURIComponent(fen)}&database=${database}`),
   openingCatalog: (q = "") => req(`/api/openings/catalog?q=${encodeURIComponent(q)}`),
 
-  getInsights: (playerId, { time_class = "all", include_unknown = false, date_range = "all" } = {}) => {
+  getInsights: (playerId, { time_class = "all", include_unknown = false, date_range = "all", account = "all" } = {}) => {
     const qs = new URLSearchParams({
       time_class,
       include_unknown: String(include_unknown),
       date_range,
+      account,
     }).toString();
     return req(`/api/insights/${playerId}?${qs}`);
   },
