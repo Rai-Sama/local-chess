@@ -1,6 +1,6 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import numpy as np
 from database import get_db
 from services.opening_service import opening_service
@@ -20,6 +20,15 @@ from services.repertoire_data import (
     WHITE_REPERTOIRE_RECS,
 )
 
+ACCOUNT_PALETTE = [
+    "#38bdf8",  # sky
+    "#10b981",  # emerald
+    "#f59e0b",  # amber
+    "#a855f7",  # purple
+    "#fb7185",  # rose
+    "#2dd4bf",  # teal
+]
+
 
 def _find_opening_moves_for_name(eco: str, name: str, fallback_san: List[str]) -> str:
     for item in opening_service.all_openings:
@@ -31,6 +40,30 @@ def _find_opening_moves_for_name(eco: str, name: str, fallback_san: List[str]) -
     return " ".join(fallback_san[:10])
 
 
+def _compute_slice_metrics(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    n = len(records)
+    if n == 0:
+        return {"games": 0, "score_pct": None, "avg_accuracy": None, "blunders_per_game": None, "conversion_pct": None}
+    wins = sum(1 for r in records if r["outcome"] == "win")
+    draws = sum(1 for r in records if r["outcome"] == "draw")
+    score_pct = round(100.0 * (wins + 0.5 * draws) / n, 1)
+    an = [r for r in records if r["is_analyzed"]]
+    accs = [r["acc"] for r in an if r["acc"] is not None]
+    avg_acc = round(float(np.mean(accs)), 1) if accs else None
+    bpg = round(sum(r["blunders"] for r in an) / len(an), 2) if an else None
+    reached = sum(1 for r in an if r["reached_winning"])
+    conv = sum(1 for r in an if r["reached_winning"] and r["outcome"] == "win")
+    conv_pct = round(100.0 * conv / reached, 1) if reached else None
+    return {
+        "games": n,
+        "analyzed_games": len(an),
+        "score_pct": score_pct,
+        "avg_accuracy": avg_acc,
+        "blunders_per_game": bpg,
+        "conversion_pct": conv_pct,
+    }
+
+
 def _build_action_report(
     summary_combined: Dict[str, Any],
     summary_white: Dict[str, Any],
@@ -39,6 +72,7 @@ def _build_action_report(
     blunder_mult: Any,
     win_after_loss: Any,
     win_after_win: Any,
+    blunder_breakdown: List[Dict[str, Any]],
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     going_right: List[Dict[str, Any]] = []
     needs_work: List[Dict[str, Any]] = []
@@ -75,6 +109,16 @@ def _build_action_report(
                 "detail": f"{worst_p['avg_cpl']} avg centipawn loss and {worst_p['blunders_per_100']}% blunder rate — this is where you lose the most rating.",
             })
 
+    # Top blunder cause insight
+    non_empty_causes = [b for b in blunder_breakdown if b["count"] > 0]
+    if non_empty_causes:
+        top_cause = max(non_empty_causes, key=lambda b: b["count"])
+        if top_cause["pct"] >= 25:
+            needs_work.append({
+                "title": f"#1 Blunder Cause: {top_cause['label']} ({top_cause['pct']}%)",
+                "detail": f"{top_cause['count']} of your blunders fall into '{top_cause['label']}'. {top_cause['advice']}",
+            })
+
     adv = summary_combined["advantage_capitalization"]
     if adv["reached_winning"] >= 3:
         if adv["conversion_pct"] >= 82:
@@ -85,7 +129,7 @@ def _build_action_report(
         elif adv["blown_wins"] >= 2:
             needs_work.append({
                 "title": f"Blown Winning Positions ({adv['blown_wins']} of {adv['reached_winning']})",
-                "detail": f"You reached +3.0 or better in {adv['reached_winning']} games but only converted {adv['conversion_pct']}%. Review these games below to tighten technique.",
+                "detail": f"You reached +3.0 or better in {adv['reached_winning']} games but only converted {adv['conversion_pct']}%. Drill these in the Blunder Drills tab.",
             })
 
     res_stat = summary_combined["resourcefulness"]
@@ -130,6 +174,7 @@ def compute_player_insights(
     time_class: str = "all",
     include_unknown: bool = False,
     date_range: str = "all",
+    account_filter: str = "all",
 ) -> Dict[str, Any]:
     with get_db() as conn:
         player = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
@@ -137,7 +182,7 @@ def compute_player_insights(
             raise ValueError(f"Player {player_id} not found")
         accounts = [
             dict(r) for r in conn.execute(
-                "SELECT id, platform, username, last_synced_at FROM player_accounts WHERE player_id = ?",
+                "SELECT id, platform, username, last_synced_at FROM player_accounts WHERE player_id = ? ORDER BY platform, username",
                 (player_id,),
             ).fetchall()
         ]
@@ -156,6 +201,7 @@ def compute_player_insights(
         return {
             "player": dict(player),
             "accounts": accounts,
+            "available_accounts": [],
             "total_games": 0,
             "excluded_unknown_count": 0,
             "time_class_counts": {},
@@ -167,6 +213,7 @@ def compute_player_insights(
         cutoff_dt = datetime.now(timezone.utc) - timedelta(days=int(date_range[:-1]))
 
     time_class_counts: Dict[str, int] = defaultdict(int)
+    account_game_counts: Dict[str, Dict[str, Any]] = {}
     excluded_unknown_count = 0
     filtered_games: List[Dict[str, Any]] = []
 
@@ -177,9 +224,28 @@ def compute_player_insights(
                 continue
 
         is_white = (g["white_player_id"] == player_id)
+        player_uname = g["white_name"] if is_white else g["black_name"]
         opp_name = g["black_name"] if is_white else g["white_name"]
+        platform = (g.get("source") or "pgn").lower()
+        acct_key = f"{platform}:{player_uname.lower()}"
+
         unk = is_unknown_or_bot_game(g, opp_name)
         tc = "unknown" if unk else (g.get("time_class") or "unknown").lower()
+
+        if acct_key not in account_game_counts:
+            account_game_counts[acct_key] = {
+                "key": acct_key,
+                "platform": platform,
+                "username": player_uname,
+                "label": f"{player_uname} ({platform})",
+                "games": 0,
+            }
+        if not unk or include_unknown:
+            account_game_counts[acct_key]["games"] += 1
+
+        if account_filter != "all" and acct_key != account_filter.lower():
+            continue
+
         time_class_counts[tc] += 1
 
         if unk and not include_unknown and time_class != "unknown":
@@ -189,15 +255,23 @@ def compute_player_insights(
             continue
         filtered_games.append(g)
 
+    available_accounts = sorted(account_game_counts.values(), key=lambda a: (-a["games"], a["label"]))
+
     if not filtered_games:
         return {
             "player": dict(player),
             "accounts": accounts,
+            "available_accounts": available_accounts,
             "total_games": 0,
             "excluded_unknown_count": excluded_unknown_count,
             "time_class_counts": dict(time_class_counts),
-            "filters": {"time_class": time_class, "include_unknown": include_unknown, "date_range": date_range},
-            "message": f"No games match the current filter (time_class='{time_class}', date_range='{date_range}').",
+            "filters": {
+                "time_class": time_class,
+                "include_unknown": include_unknown,
+                "date_range": date_range,
+                "account_filter": account_filter,
+            },
+            "message": f"No games match the current filters (time_class='{time_class}', account='{account_filter}', date_range='{date_range}').",
         }
 
     game_ids = [g["id"] for g in filtered_games]
@@ -220,7 +294,10 @@ def compute_player_insights(
     }
     opponents = defaultdict(lambda: {"opponent": "", "games": 0, "wins": 0, "draws": 0, "losses": 0, "as_white_wins": 0, "as_black_wins": 0})
     openings = defaultdict(lambda: {"eco": "", "name": "", "color": "", "games": 0, "wins": 0, "draws": 0, "losses": 0, "accs": [], "sample_san": []})
-    rating_history = []
+
+    # Per-account rating series (never mixes Lichess & Chess.com scales into one jagged line)
+    rating_by_account: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    rating_account_meta: Dict[str, Dict[str, Any]] = {}
 
     phase_times = {"opening": [], "middlegame": [], "endgame": []}
     clock_buckets = {
@@ -234,9 +311,24 @@ def compute_player_insights(
     after_win = {"games": 0, "wins": 0}
     after_loss = {"games": 0, "wins": 0}
 
+    # Blunder cause taxonomy
+    blunder_causes = {
+        "time_scramble": {"key": "time_scramble", "label": "Time-Scramble (<30s)", "count": 0, "advice": "Play simpler, forcing moves faster in the middlegame to preserve at least 45 seconds for the finish.", "sample": None},
+        "mate_oversight": {"key": "mate_oversight", "label": "Missed / Allowed Mate", "count": 0, "advice": "Before every move, run a 2-second king-safety & back-rank check for both kings.", "sample": None},
+        "opening_trap": {"key": "opening_trap", "label": "Opening Trap (Moves 1–10)", "count": 0, "advice": "Drill your recurring early deviations below so you stop dropping material out of the opening.", "sample": None},
+        "middlegame_tactics": {"key": "middlegame_tactics", "label": "Middlegame Tactics (11–25)", "count": 0, "advice": "Use the Blunder Drills tab to practice spotting hanging pieces, forks, and pins before moving.", "sample": None},
+        "endgame_slip": {"key": "endgame_slip", "label": "Endgame Conversion Slip (26+)", "count": 0, "advice": "Activate your king early in endgames and double-check pawn races & opposition.", "sample": None},
+    }
+
+    # Recurring early deviations (drop >= 150cp on or before move 12)
+    early_dev_buckets = defaultdict(lambda: {"eco": "", "name": "", "color": "", "count": 0, "move_nums": [], "cp_losses": [], "sample_san": [], "worst_game": None})
+
     blown_wins_list: List[Dict[str, Any]] = []
     worst_blunders_list: List[Dict[str, Any]] = []
     time_collapse_list: List[Dict[str, Any]] = []
+    blunder_puzzles: List[Dict[str, Any]] = []
+    seen_puzzle_fens = set()
+    chronological_records: List[Dict[str, Any]] = []
 
     book_depths = []
     endgame_scores = []
@@ -246,6 +338,9 @@ def compute_player_insights(
         is_white = (g["white_player_id"] == player_id)
         color = "white" if is_white else "black"
         is_analyzed = (g["analyzed"] == 1)
+        player_uname = g["white_name"] if is_white else g["black_name"]
+        platform = (g.get("source") or "pgn").lower()
+        acct_key = f"{platform}:{player_uname.lower()}"
 
         res = g["result"]
         if (is_white and res == "1-0") or (not is_white and res == "0-1"):
@@ -279,7 +374,17 @@ def compute_player_insights(
 
         elo = g["white_elo"] if is_white else g["black_elo"]
         if elo:
-            rating_history.append({
+            if acct_key not in rating_account_meta:
+                c_idx = len(rating_account_meta) % len(ACCOUNT_PALETTE)
+                rating_account_meta[acct_key] = {
+                    "key": acct_key,
+                    "platform": platform,
+                    "username": player_uname,
+                    "label": f"{player_uname} ({platform})",
+                    "color": ACCOUNT_PALETTE[c_idx],
+                }
+            rating_by_account[acct_key].append({
+                "game_id": g["id"],
                 "date": g["date_played"],
                 "elo": elo,
                 "time_class": g["time_class"],
@@ -334,6 +439,8 @@ def compute_player_insights(
         first_blunder_move = None
         worst_mv = None
         worst_low_clk_mv = None
+        recorded_early_dev = False
+        prev_mate_in = None
 
         for mv in gmoves:
             ply = mv["ply"]
@@ -341,6 +448,7 @@ def compute_player_insights(
             move_num = (ply + 1) // 2
 
             ev = mv.get("eval_cp")
+            cur_mate = mv.get("mate_in")
             if ev is not None and is_analyzed:
                 pov_ev = ev if is_white else -ev
                 if pov_ev > max_player_eval:
@@ -349,6 +457,7 @@ def compute_player_insights(
                     min_player_eval = pov_ev
 
             if mv_is_white != is_white:
+                prev_mate_in = cur_mate
                 continue
 
             t_spent = mv.get("time_spent_sec")
@@ -383,17 +492,82 @@ def compute_player_insights(
                     if cls == "blunder":
                         pb["blunders"] += 1
 
-                if cls == "blunder":
-                    if first_blunder_move is None:
-                        first_blunder_move = move_num
-                    if worst_mv is None or cp_loss > worst_mv["cp_loss"]:
-                        worst_mv = {
+                # Recurring early opening deviations (<= move 12, cp_loss >= 150)
+                if not recorded_early_dev and move_num <= 12 and cp_loss >= 150:
+                    recorded_early_dev = True
+                    ed = early_dev_buckets[op_key]
+                    ed["eco"] = op_eco
+                    ed["name"] = op_name
+                    ed["color"] = color
+                    ed["count"] += 1
+                    ed["move_nums"].append(move_num)
+                    ed["cp_losses"].append(cp_loss)
+                    if not ed["sample_san"]:
+                        ed["sample_san"] = [m["san"] for m in gmoves[:10]]
+                    if ed["worst_game"] is None or cp_loss > ed["worst_game"]["cp_loss"]:
+                        ed["worst_game"] = {
                             "game_id": g["id"], "ply": ply, "move_num": move_num,
                             "san": mv["san"], "best_move_san": mv.get("best_move_san") or "",
                             "cp_loss": cp_loss, "opponent": opp_name, "color": color,
-                            "result": outcome, "date": g["date_played"],
-                            "opening": f"{op_eco} {op_name}".strip(),
                         }
+
+                if cls == "blunder":
+                    if first_blunder_move is None:
+                        first_blunder_move = move_num
+
+                    mv_summary = {
+                        "game_id": g["id"], "ply": ply, "move_num": move_num,
+                        "san": mv["san"], "best_move_san": mv.get("best_move_san") or "",
+                        "cp_loss": cp_loss, "opponent": opp_name, "color": color,
+                        "result": outcome, "date": g["date_played"],
+                        "opening": f"{op_eco} {op_name}".strip(),
+                    }
+                    if worst_mv is None or cp_loss > worst_mv["cp_loss"]:
+                        worst_mv = mv_summary
+
+                    # Classify blunder cause
+                    if clk is not None and clk < 30.0:
+                        ckey = "time_scramble"
+                    elif cur_mate is not None or prev_mate_in is not None:
+                        ckey = "mate_oversight"
+                    elif move_num <= 10:
+                        ckey = "opening_trap"
+                    elif move_num >= 26:
+                        ckey = "endgame_slip"
+                    else:
+                        ckey = "middlegame_tactics"
+                    blunder_causes[ckey]["count"] += 1
+                    if blunder_causes[ckey]["sample"] is None or cp_loss > blunder_causes[ckey]["sample"]["cp_loss"]:
+                        blunder_causes[ckey]["sample"] = mv_summary
+
+                    # Collect interactive Blunder Drill puzzle
+                    fen_before = mv.get("fen_before")
+                    best_uci = mv.get("best_move_uci")
+                    best_san = mv.get("best_move_san")
+                    if (
+                        cp_loss >= 250
+                        and fen_before
+                        and best_uci
+                        and best_san
+                        and best_uci != mv["uci"]
+                        and fen_before not in seen_puzzle_fens
+                    ):
+                        seen_puzzle_fens.add(fen_before)
+                        blunder_puzzles.append({
+                            "game_id": g["id"],
+                            "ply": ply,
+                            "move_num": move_num,
+                            "fen_before": fen_before,
+                            "played_san": mv["san"],
+                            "played_uci": mv["uci"],
+                            "best_move_san": best_san,
+                            "best_move_uci": best_uci,
+                            "cp_loss": cp_loss,
+                            "color": color,
+                            "opponent": opp_name,
+                            "date": g["date_played"],
+                            "opening": f"{op_eco} {op_name}".strip(),
+                        })
 
             if clk is not None and is_analyzed:
                 if clk < 30.0:
@@ -415,6 +589,8 @@ def compute_player_insights(
                             "date": g["date_played"],
                         }
 
+            prev_mate_in = cur_mate
+
         if first_blunder_move is not None:
             for skey in ("combined", color):
                 sides[skey]["first_blunder_moves"].append(first_blunder_move)
@@ -424,8 +600,9 @@ def compute_player_insights(
         if worst_low_clk_mv:
             time_collapse_list.append(worst_low_clk_mv)
 
+        reached_win = bool(is_analyzed and max_player_eval >= 300)
         if is_analyzed and outcome in ("win", "draw", "loss"):
-            if max_player_eval >= 300:
+            if reached_win:
                 for skey in ("combined", color):
                     sides[skey]["reached_winning"] += 1
                     if outcome == "win":
@@ -440,9 +617,91 @@ def compute_player_insights(
                     if outcome in ("win", "draw"):
                         sides[skey]["saved_losing"] += 1
 
+        if outcome in ("win", "draw", "loss"):
+            chronological_records.append({
+                "outcome": outcome,
+                "is_analyzed": is_analyzed,
+                "acc": acc,
+                "blunders": g_blunders,
+                "reached_winning": reached_win,
+            })
+
     summary_combined = finalize_side_bucket(sides["combined"])
     summary_white = finalize_side_bucket(sides["white"])
     summary_black = finalize_side_bucket(sides["black"])
+
+    # Recent vs Baseline Delta (last 30 games vs prior history)
+    recent_vs_baseline = None
+    if len(chronological_records) >= 16:
+        window = min(30, len(chronological_records) // 2)
+        recent_slice = chronological_records[-window:]
+        base_slice = chronological_records[:-window]
+        r_m = _compute_slice_metrics(recent_slice)
+        b_m = _compute_slice_metrics(base_slice)
+
+        def _delta(a, b):
+            return round(a - b, 2) if (a is not None and b is not None) else None
+
+        recent_vs_baseline = {
+            "window_games": window,
+            "baseline_games": len(base_slice),
+            "recent": r_m,
+            "baseline": b_m,
+            "deltas": {
+                "score_pct": _delta(r_m["score_pct"], b_m["score_pct"]),
+                "avg_accuracy": _delta(r_m["avg_accuracy"], b_m["avg_accuracy"]),
+                "blunders_per_game": _delta(r_m["blunders_per_game"], b_m["blunders_per_game"]),
+                "conversion_pct": _delta(r_m["conversion_pct"], b_m["conversion_pct"]),
+            },
+        }
+
+    # Finalize Blunder Breakdown
+    total_bl_classified = sum(v["count"] for v in blunder_causes.values()) or 1
+    blunder_breakdown = sorted(
+        [
+            {
+                **v,
+                "pct": round(100.0 * v["count"] / total_bl_classified, 1) if v["count"] else 0.0,
+            }
+            for v in blunder_causes.values()
+        ],
+        key=lambda x: -x["count"],
+    )
+
+    # Finalize Early Deviations
+    early_deviations = []
+    for _, ed in early_dev_buckets.items():
+        if ed["count"] >= 2:
+            early_deviations.append({
+                "eco": ed["eco"],
+                "name": ed["name"],
+                "color": ed["color"],
+                "count": ed["count"],
+                "avg_move_num": round(float(np.mean(ed["move_nums"])), 1),
+                "avg_cp_loss": round(float(np.mean(ed["cp_losses"])), 0),
+                "moves": _find_opening_moves_for_name(ed["eco"], ed["name"], ed["sample_san"]),
+                "worst_game": ed["worst_game"],
+            })
+    early_deviations.sort(key=lambda x: (-x["count"], -x["avg_cp_loss"]))
+
+    # Finalize Per-Account Rating Progress (trim each account to last 300 rated games for crisp charts)
+    rating_accounts = []
+    rating_series_by_account: Dict[str, List[Dict[str, Any]]] = {}
+    for akey, meta in rating_account_meta.items():
+        pts = rating_by_account[akey][-300:]
+        if not pts:
+            continue
+        elos = [p["elo"] for p in pts]
+        rating_accounts.append({
+            **meta,
+            "games": len(rating_by_account[akey]),
+            "latest_elo": elos[-1],
+            "min_elo": min(elos),
+            "max_elo": max(elos),
+            "delta_elo": elos[-1] - elos[0] if len(elos) >= 2 else 0,
+        })
+        rating_series_by_account[akey] = pts
+    rating_accounts.sort(key=lambda a: -a["games"])
 
     clock_chart = []
     for k in ("plenty", "mid", "low", "scramble"):
@@ -523,12 +782,14 @@ def compute_player_insights(
 
     going_right, needs_work = _build_action_report(
         summary_combined, summary_white, summary_black, all_openings_sorted,
-        blunder_mult, win_after_loss, win_after_win,
+        blunder_mult, win_after_loss, win_after_win, blunder_breakdown,
     )
 
     blown_wins_list.sort(key=lambda x: -x["cp_loss"])
     worst_blunders_list.sort(key=lambda x: -x["cp_loss"])
     time_collapse_list.sort(key=lambda x: -x["cp_loss"])
+    # Prioritize most recent severe blunder puzzles
+    blunder_puzzles.reverse()
 
     opp_list = sorted(
         [{**o, "score_pct": round(100.0 * (o["wins"] + 0.5 * o["draws"]) / o["games"], 1)} for o in opponents.values()],
@@ -538,12 +799,22 @@ def compute_player_insights(
     return {
         "player": dict(player),
         "accounts": accounts,
-        "filters": {"time_class": time_class, "include_unknown": include_unknown, "date_range": date_range},
+        "available_accounts": available_accounts,
+        "filters": {
+            "time_class": time_class,
+            "include_unknown": include_unknown,
+            "date_range": date_range,
+            "account_filter": account_filter,
+        },
         "time_class_counts": dict(time_class_counts),
         "excluded_unknown_count": excluded_unknown_count,
         "total_games": total,
         "analyzed_games": summary_combined["analyzed_games"],
         "sides": {"combined": summary_combined, "white": summary_white, "black": summary_black},
+        "recent_vs_baseline": recent_vs_baseline,
+        "blunder_breakdown": blunder_breakdown,
+        "early_deviations": early_deviations[:8],
+        "blunder_puzzles": blunder_puzzles[:25],
         "action_report": {
             "going_right": going_right,
             "needs_work": needs_work,
@@ -562,7 +833,8 @@ def compute_player_insights(
                 {"metric": "Consistency", "value": consistency},
             ],
         },
-        "rating_history": rating_history[-150:],
+        "rating_accounts": rating_accounts,
+        "rating_series_by_account": rating_series_by_account,
         "time_management": {
             "games_with_clocks": sum(1 for g in filtered_games if g["has_clock_data"]),
             "avg_sec_opening": round(float(np.mean(phase_times["opening"])), 1) if phase_times["opening"] else None,

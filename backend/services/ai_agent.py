@@ -74,6 +74,7 @@ async def coach_player_insights(
     time_class: str = "all",
     include_unknown: bool = False,
     date_range: str = "all",
+    account_filter: str = "all",
     question: Optional[str] = None,
     model_id: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
@@ -84,6 +85,7 @@ async def coach_player_insights(
         time_class,
         include_unknown,
         date_range,
+        account_filter,
     )
     compact = {
         "player": insights.get("player", {}).get("display_name"),
@@ -91,6 +93,9 @@ async def coach_player_insights(
         "total_games": insights.get("total_games"),
         "analyzed_games": insights.get("analyzed_games"),
         "sides": insights.get("sides"),
+        "recent_vs_baseline": insights.get("recent_vs_baseline"),
+        "blunder_breakdown": [{"label": b["label"], "count": b["count"], "pct": b["pct"]} for b in (insights.get("blunder_breakdown") or [])],
+        "early_deviations": insights.get("early_deviations"),
         "action_report": {
             "going_right": insights.get("action_report", {}).get("going_right"),
             "needs_work": insights.get("action_report", {}).get("needs_work"),

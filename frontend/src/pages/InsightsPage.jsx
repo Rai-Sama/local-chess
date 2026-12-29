@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
-  LineChart, Line,
 } from "recharts";
 import {
   CheckCircle2, AlertTriangle, Cpu, Clock, BookOpen, Users, Activity,
-  ArrowUpRight, Sparkles, Flame, ShieldAlert, Compass, Search,
+  ArrowUpRight, Sparkles, Flame, ShieldAlert, Compass, Search, Target,
+  TrendingUp, TrendingDown,
 } from "lucide-react";
 import { api } from "../api";
+import RatingProgressCard from "../components/RatingProgressCard";
+import BlunderDrillTab from "../components/BlunderDrillTab";
 
 const GAME_TYPES = [
   { id: "all", label: "All Timed" },
@@ -20,11 +22,30 @@ const GAME_TYPES = [
 
 const SUB_TABS = [
   { id: "action", label: "Action Report", icon: CheckCircle2 },
-  { id: "phases", label: "Phases & Blunders", icon: Activity },
+  { id: "phases", label: "Phases & Ratings", icon: Activity },
+  { id: "drills", label: "Blunder Drills", icon: Target },
   { id: "openings", label: "Openings & Recs", icon: BookOpen },
   { id: "time", label: "Time & Tilt", icon: Clock },
   { id: "opponents", label: "Opponents", icon: Users },
 ];
+
+function DeltaBadge({ value, suffix = "%", invert = false }) {
+  if (value == null) return <span className="text-[11px] text-slate-500">—</span>;
+  const good = invert ? value < 0 : value > 0;
+  const neutral = value === 0;
+  const cls = neutral
+    ? "bg-slate-800 text-slate-300"
+    : good
+      ? "bg-emerald-500/20 text-emerald-300"
+      : "bg-red-500/20 text-red-300";
+  const Icon = value >= 0 ? TrendingUp : TrendingDown;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
+      <Icon className="h-3 w-3" />
+      {value > 0 ? `+${value}` : value}{suffix}
+    </span>
+  );
+}
 
 export default function InsightsPage({
   queueStatus,
@@ -36,10 +57,11 @@ export default function InsightsPage({
 }) {
   const [players, setPlayers] = useState([]);
   const [playerId, setPlayerId] = useState("");
+  const [accountFilter, setAccountFilter] = useState("all");
   const [timeClass, setTimeClass] = useState("all");
   const [includeUnknown, setIncludeUnknown] = useState(false);
   const [dateRange, setDateRange] = useState("all");
-  const [colorView, setColorView] = useState("combined"); // combined | white | black
+  const [colorView, setColorView] = useState("combined");
   const [subTab, setSubTab] = useState("action");
   const [oppSearch, setOppSearch] = useState("");
 
@@ -53,6 +75,11 @@ export default function InsightsPage({
     }).catch(() => {});
   }, []);
 
+  // Reset account filter when switching players
+  useEffect(() => {
+    setAccountFilter("all");
+  }, [playerId]);
+
   function fetchInsights() {
     if (!playerId) return;
     setLoading(true);
@@ -61,6 +88,7 @@ export default function InsightsPage({
         time_class: timeClass,
         include_unknown: includeUnknown,
         date_range: dateRange,
+        account: accountFilter,
       })
       .then(setData)
       .finally(() => setLoading(false));
@@ -68,19 +96,19 @@ export default function InsightsPage({
 
   useEffect(() => {
     fetchInsights();
-  }, [playerId, timeClass, includeUnknown, dateRange]);
+  }, [playerId, timeClass, includeUnknown, dateRange, accountFilter]);
 
-  // Register contextual AI Coach for the slide-over drawer
   useEffect(() => {
     if (!onRegisterCoach || !playerId) return;
     const pName = data?.player?.display_name || "Player";
+    const acctLabel = accountFilter === "all" ? "All Accounts" : accountFilter;
     onRegisterCoach({
       title: "AI Diagnostic Chess Coach",
-      subtitle: `${pName} · ${timeClass.toUpperCase()} · ${dateRange === "all" ? "All Time" : dateRange}`,
+      subtitle: `${pName} · ${acctLabel} · ${timeClass.toUpperCase()} · ${dateRange === "all" ? "All Time" : dateRange}`,
       quickPrompts: [
-        "Give me a prioritized 2-week training plan based on these filtered stats",
+        "Give me a prioritized 2-week training plan based on my blunder breakdown and recent vs baseline trend",
         "Why am I losing more as Black vs White, and what openings should I fix first?",
-        "Analyze my phase-by-phase leaks and blown winning positions",
+        "Analyze my recurring early deviations and blown winning positions",
         "How can I fix my time-trouble blunders and post-loss tilt?",
       ],
       onAsk: (q, history, model_id) =>
@@ -89,17 +117,18 @@ export default function InsightsPage({
           time_class: timeClass,
           include_unknown: includeUnknown,
           date_range: dateRange,
+          account: accountFilter,
           question: q,
           model_id,
           history,
         }),
     });
-  }, [playerId, timeClass, includeUnknown, dateRange, data?.player?.display_name]);
+  }, [playerId, timeClass, includeUnknown, dateRange, accountFilter, data?.player?.display_name]);
 
   const unanalyzed = data ? Math.max(0, (data.total_games || 0) - (data.analyzed_games || 0)) : 0;
   const activeSide = data?.sides?.[colorView] || data?.sides?.combined;
+  const rvb = data?.recent_vs_baseline;
 
-  // Phase comparison data for White vs Black vs Combined bar chart
   const phaseChartData = (data?.sides?.combined?.phases || []).map((cp, idx) => ({
     label: cp.label,
     Combined: cp.avg_cpl ?? 0,
@@ -116,7 +145,7 @@ export default function InsightsPage({
       {/* Top Filter Bar */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={playerId}
               onChange={(e) => setPlayerId(e.target.value)}
@@ -125,6 +154,20 @@ export default function InsightsPage({
               {players.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.display_name} ({p.game_count}g · {p.analyzed_count} analyzed)
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              title="Filter insights to a specific account or view all linked accounts"
+            >
+              <option value="all">All Linked Accounts</option>
+              {(data?.available_accounts || []).map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.label} ({a.games}g)
                 </option>
               ))}
             </select>
@@ -148,7 +191,7 @@ export default function InsightsPage({
                 className="accent-emerald-500"
               />
               <span>
-                Include Unknown / Bot games
+                Include Unknown / Bot
                 {data?.excluded_unknown_count > 0 && !includeUnknown && (
                   <span className="ml-1 text-amber-400">({data.excluded_unknown_count} excluded)</span>
                 )}
@@ -232,7 +275,7 @@ export default function InsightsPage({
 
       {data && data.total_games > 0 && activeSide && (
         <>
-          {/* Combined / White / Black Summary Strip */}
+          {/* Summary Strip */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
               <div className="text-[11px] uppercase tracking-wider text-slate-400">{colorView} Games</div>
@@ -243,9 +286,7 @@ export default function InsightsPage({
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
               <div className="text-[11px] uppercase tracking-wider text-slate-400">Score (W / D / L)</div>
               <div className="mt-1 text-2xl font-bold text-emerald-400">{activeSide.score_pct}%</div>
-              <div className="text-xs text-slate-400">
-                {activeSide.wins}W · {activeSide.draws}D · {activeSide.losses}L
-              </div>
+              <div className="text-xs text-slate-400">{activeSide.wins}W · {activeSide.draws}D · {activeSide.losses}L</div>
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
@@ -255,9 +296,7 @@ export default function InsightsPage({
                 <span className="text-slate-600">/</span>
                 <span className="text-lg font-bold text-sky-300">B: {data.sides.black.score_pct}%</span>
               </div>
-              <div className="text-xs text-slate-400">
-                {data.sides.white.games}W games · {data.sides.black.games}B games
-              </div>
+              <div className="text-xs text-slate-400">{data.sides.white.games}W · {data.sides.black.games}B</div>
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
@@ -283,7 +322,7 @@ export default function InsightsPage({
             </div>
           </div>
 
-          {/* 5 Clean Sub-Tabs */}
+          {/* 6 Sub-Tabs */}
           <div className="flex flex-wrap gap-1 border-b border-slate-800 pb-2">
             {SUB_TABS.map((t) => {
               const Icon = t.icon;
@@ -300,6 +339,11 @@ export default function InsightsPage({
                 >
                   <Icon className="h-4 w-4" />
                   {t.label}
+                  {t.id === "drills" && data.blunder_puzzles?.length > 0 && (
+                    <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      {data.blunder_puzzles.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -308,6 +352,52 @@ export default function InsightsPage({
           {/* SUB-TAB 1: ACTION REPORT */}
           {subTab === "action" && (
             <div className="space-y-4">
+              {/* Recent vs Baseline Trend Strip */}
+              {rvb && (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-white">
+                      Recent Form vs. Historical Baseline (Last {rvb.window_games} Games vs. Prior {rvb.baseline_games})
+                    </div>
+                    <span className="text-[11px] text-slate-400">Are you actually improving right now?</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                    <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
+                      <div className="text-slate-400">Recent Score</div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{rvb.recent.score_pct ?? "-"}%</span>
+                        <DeltaBadge value={rvb.deltas.score_pct} suffix="%" />
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Baseline: {rvb.baseline.score_pct ?? "-"}%</div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
+                      <div className="text-slate-400">Recent Accuracy</div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{rvb.recent.avg_accuracy != null ? `${rvb.recent.avg_accuracy}%` : "-"}</span>
+                        <DeltaBadge value={rvb.deltas.avg_accuracy} suffix="%" />
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Baseline: {rvb.baseline.avg_accuracy != null ? `${rvb.baseline.avg_accuracy}%` : "-"}</div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
+                      <div className="text-slate-400">Blunders / Game</div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{rvb.recent.blunders_per_game ?? "-"}</span>
+                        <DeltaBadge value={rvb.deltas.blunders_per_game} suffix="" invert={true} />
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Baseline: {rvb.baseline.blunders_per_game ?? "-"}</div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
+                      <div className="text-slate-400">+3.0 Conversion</div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-lg font-bold text-white">{rvb.recent.conversion_pct != null ? `${rvb.recent.conversion_pct}%` : "-"}</span>
+                        <DeltaBadge value={rvb.deltas.conversion_pct} suffix="%" />
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Baseline: {rvb.baseline.conversion_pct != null ? `${rvb.baseline.conversion_pct}%` : "-"}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-2xl border border-emerald-500/30 bg-slate-900 p-5 space-y-3">
                   <div className="flex items-center gap-2 text-sm font-bold text-emerald-400">
@@ -342,12 +432,87 @@ export default function InsightsPage({
                 </div>
               </div>
 
+              {/* Blunder Type Breakdown ("Why You Blunder") + Recurring Early Deviations */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-white">Why You Blunder (Blunder Breakdown)</h3>
+                    <span className="text-[11px] text-slate-400">Click any category sample to review</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {(data.blunder_breakdown || []).map((b) => (
+                      <div key={b.key} className="rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-white">{b.label}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-amber-300">{b.count} ({b.pct}%)</span>
+                            {b.sample && (
+                              <button
+                                onClick={() => onOpenGameAtPly(b.sample.game_id, b.sample.ply, b.sample.color)}
+                                className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-slate-700"
+                              >
+                                Inspect →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="h-full bg-red-500/80" style={{ width: `${b.pct}%` }} />
+                        </div>
+                        <div className="text-[11px] text-slate-400">{b.advice}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-white">Recurring Early Deviations (Drop &ge;1.5 by Move 12)</h3>
+                    <span className="text-[11px] text-slate-400">Click to drill line or inspect</span>
+                  </div>
+                  {(!data.early_deviations || data.early_deviations.length === 0) ? (
+                    <p className="text-xs text-slate-500">No recurring early opening collapses (&ge;2 occurrences) found in analyzed games.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {data.early_deviations.map((ed, i) => (
+                        <div key={i} className="rounded-xl border border-slate-800 bg-slate-950 p-3 flex items-center justify-between gap-2">
+                          <div className="text-xs space-y-0.5">
+                            <div className="font-semibold text-sky-300">
+                              {ed.eco} {ed.name} <span className="capitalize text-slate-400">({ed.color})</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {ed.count} times · avg Move {ed.avg_move_num} · avg −{(ed.avg_cp_loss / 100).toFixed(1)} eval
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => onOpenStudyLine({ title: ed.name, eco: ed.eco, forSide: ed.color, moves: ed.moves })}
+                              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+                            >
+                              Study Line
+                            </button>
+                            {ed.worst_game && (
+                              <button
+                                onClick={() => onOpenGameAtPly(ed.worst_game.game_id, ed.worst_game.ply, ed.color)}
+                                className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-500"
+                              >
+                                Worst Game →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Clickable Evidence: Blown Winning Positions & Worst Blunders */}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-white">Blown Winning Positions (Reached &ge; +3.0)</h3>
-                    <span className="text-[11px] text-slate-400">Click any game to jump to the blunder</span>
+                    <span className="text-[11px] text-slate-400">Click to jump to blunder</span>
                   </div>
                   {data.action_report.blown_wins.length === 0 ? (
                     <p className="text-xs text-slate-500">None found in analyzed games for this filter.</p>
@@ -366,7 +531,7 @@ export default function InsightsPage({
                             <div className="text-[11px] text-slate-400">
                               Move {g.move_num}: played <strong className="text-red-400">{g.san}</strong>
                               {g.best_move_san ? <> (best <strong className="text-emerald-400">{g.best_move_san}</strong>)</> : null}
-                              {" · "}−{(g.cp_loss / 100).toFixed(1)} eval · {g.opening}
+                              {" · "}−{(g.cp_loss / 100).toFixed(1)} eval
                             </div>
                           </div>
                           <ArrowUpRight className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -411,10 +576,16 @@ export default function InsightsPage({
             </div>
           )}
 
-          {/* SUB-TAB 2: PHASES & BLUNDERS */}
+          {/* SUB-TAB 2: PHASES & PER-ACCOUNT RATINGS */}
           {subTab === "phases" && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="lg:col-span-7 rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+            <div className="space-y-4">
+              <RatingProgressCard
+                accounts={data.rating_accounts || []}
+                seriesByAccount={data.rating_series_by_account || {}}
+                timeClass={timeClass}
+              />
+
+              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
                 <div>
                   <h3 className="text-sm font-bold text-white">Average Centipawn Loss by Game Phase (Lower is Better)</h3>
                   <p className="text-xs text-slate-400">Compare your Opening, Post-Theory Transition, Middlegame, and Endgame across White & Black.</p>
@@ -434,7 +605,7 @@ export default function InsightsPage({
                   </ResponsiveContainer>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-6">
                   {activeSide.phases.map((p) => (
                     <div key={p.phase} className="rounded-xl bg-slate-950 p-3 border border-slate-800">
                       <div className="text-[11px] text-slate-400">{p.label}</div>
@@ -442,35 +613,14 @@ export default function InsightsPage({
                       <div className="text-[11px] text-amber-300">Blunders/100m: {p.blunders_per_100 ?? "-"}</div>
                     </div>
                   ))}
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-                <h3 className="text-sm font-bold text-white">Rating Trend ({timeClass.toUpperCase()})</h3>
-                <div className="h-64">
-                  {data.rating_history.length > 1 ? (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={data.rating_history}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                        <XAxis dataKey="date" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis domain={["auto", "auto"]} tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                        <Tooltip contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: 12 }} />
-                        <Line type="monotone" dataKey="elo" stroke="#38bdf8" strokeWidth={2} dot={false} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-slate-500">Need 2+ rated games.</div>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
-                    <div className="text-slate-400">Avg Move of 1st Blunder</div>
+                    <div className="text-[11px] text-slate-400">Avg 1st Blunder</div>
                     <div className="mt-1 text-lg font-bold text-amber-300">
                       {activeSide.avg_first_blunder_move ? `Move ${activeSide.avg_first_blunder_move}` : "N/A"}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 p-3 border border-slate-800">
-                    <div className="text-slate-400">Mistakes / Game</div>
+                    <div className="text-[11px] text-slate-400">Mistakes / Game</div>
                     <div className="mt-1 text-lg font-bold text-white">{activeSide.mistakes_per_game ?? "N/A"}</div>
                   </div>
                 </div>
@@ -478,10 +628,17 @@ export default function InsightsPage({
             </div>
           )}
 
-          {/* SUB-TAB 3: OPENINGS & SIDE-TAGGED RECOMMENDATIONS (ALL CLICKABLE TO BOARD) */}
+          {/* SUB-TAB 3: BLUNDER DRILLS (FIX YOUR OWN BLUNDERS) */}
+          {subTab === "drills" && (
+            <BlunderDrillTab
+              puzzles={data.blunder_puzzles || []}
+              onOpenGameAtPly={onOpenGameAtPly}
+            />
+          )}
+
+          {/* SUB-TAB 4: OPENINGS & SIDE-TAGGED RECOMMENDATIONS */}
           {subTab === "openings" && (
             <div className="space-y-5">
-              {/* Side-by-side White vs Black Opening Performance */}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {[
                   { side: "white", title: "Your Openings as White", list: data.openings.white },
@@ -527,7 +684,6 @@ export default function InsightsPage({
                 ))}
               </div>
 
-              {/* Counters to Leaks (Explicitly Side-Tagged & Clickable) */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <ShieldAlert className="h-4 w-4 text-red-400" /> Targeted Counters for Your Struggling Openings
@@ -574,7 +730,6 @@ export default function InsightsPage({
                 )}
               </div>
 
-              {/* Recommended New Openings — Explicitly Split For White & For Black */}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {[
                   { side: "white", badge: "FOR WHITE", list: data.recommendations.new_openings_white },
@@ -616,7 +771,7 @@ export default function InsightsPage({
             </div>
           )}
 
-          {/* SUB-TAB 4: TIME & TILT */}
+          {/* SUB-TAB 5: TIME & TILT */}
           {subTab === "time" && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="lg:col-span-7 rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
@@ -703,7 +858,7 @@ export default function InsightsPage({
             </div>
           )}
 
-          {/* SUB-TAB 5: OPPONENTS */}
+          {/* SUB-TAB 6: OPPONENTS */}
           {subTab === "opponents" && (
             <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
